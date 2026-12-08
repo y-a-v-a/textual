@@ -11,7 +11,7 @@ extension StructuredText {
   struct Table: View {
     @Environment(\.tableStyle) private var tableStyle
 
-    @State private var cells = Cells()
+    @State private var cells = TableCells()
 
     private let intent: PresentationIntent.IntentType?
     private let content: AttributedSubstring
@@ -57,7 +57,7 @@ extension StructuredText {
   //
   // A cell whose content is unchanged keeps its previous value, so a view that holds it compares
   // equal and is not evaluated again. While a table streams in, only the cells that changed are.
-  private final class Cells {
+  final class TableCells {
     private var input: Tuple<AttributedSubstring, PresentationIntent.IntentType?>?
     private var rows: [[TableCell.Content]] = []
 
@@ -71,10 +71,34 @@ extension StructuredText {
       }
 
       let previous = rows
-      rows = content.blockRuns(parent: intent).enumerated().map { rowIndex, rowRun in
+      let emptyCell = TableCell.Content(
+        text: AttributedString(),
+        indentationLevel: content.runs.first?.presentationIntent?.indentationLevel ?? 0
+      )
+
+      // A cell without text has no run in the attributed string, and neither has a row whose
+      // cells are all empty. The cells that do have text carry their row and column index, which
+      // places them in the grid and leaves the gaps for the empty ones.
+      var grid: [[TableCell.Content?]] = []
+      for rowRun in content.blockRuns(parent: intent) {
         let row = content[rowRun.range]
-        return row.blockRuns(parent: rowRun.intent).enumerated().map { columnIndex, cellRun in
-          let cell = TableCell.Content(row[cellRun.range])
+        let rowIndex = max(rowRun.intent?.tableRowIndex ?? grid.count, grid.count)
+        grid.append(contentsOf: repeatElement([], count: rowIndex - grid.count))
+
+        var cells: [TableCell.Content?] = []
+        for cellRun in row.blockRuns(parent: rowRun.intent) {
+          let columnIndex = max(cellRun.intent?.tableColumnIndex ?? cells.count, cells.count)
+          cells.append(contentsOf: repeatElement(nil, count: columnIndex - cells.count))
+          cells.append(TableCell.Content(row[cellRun.range]))
+        }
+        grid.append(cells)
+      }
+
+      let columnCount = max(intent?.tableColumnCount ?? 0, grid.map(\.count).max() ?? 0)
+
+      rows = grid.enumerated().map { rowIndex, cells in
+        (0..<columnCount).map { columnIndex in
+          let cell = (columnIndex < cells.count ? cells[columnIndex] : nil) ?? emptyCell
           guard
             rowIndex < previous.count,
             columnIndex < previous[rowIndex].count,
@@ -203,6 +227,34 @@ extension StructuredText {
 
       return width + Self.tolerance >= idealWidth ? ideal : proposal
     }
+  }
+}
+
+extension PresentationIntent.IntentType {
+  fileprivate var tableColumnCount: Int? {
+    guard case .table(let columns) = kind else {
+      return nil
+    }
+    return columns.count
+  }
+
+  // The header row is the table's first row, and the rows below it count on from one
+  fileprivate var tableRowIndex: Int? {
+    switch kind {
+    case .tableHeaderRow:
+      return 0
+    case .tableRow(let rowIndex):
+      return rowIndex
+    default:
+      return nil
+    }
+  }
+
+  fileprivate var tableColumnIndex: Int? {
+    guard case .tableCell(let columnIndex) = kind else {
+      return nil
+    }
+    return columnIndex
   }
 }
 
