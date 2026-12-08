@@ -47,6 +47,11 @@ extension StructuredText.TableCell {
       self.text = AttributedString(content)
       self.indentationLevel = content.runs.first?.presentationIntent?.indentationLevel ?? 0
     }
+
+    init(text: AttributedString, indentationLevel: Int) {
+      self.text = text
+      self.indentationLevel = indentationLevel
+    }
   }
 }
 
