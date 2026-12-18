@@ -27,7 +27,7 @@ Treat it as a moving fork:
 - **Upstream is merged selectively.** Upstream releases and open pull requests are reviewed as they
   appear. Fixes are merged and adapted where they overlap with the fork's own changes; larger
   features are left out until upstream settles on them. The last review covered upstream 0.5.0 and
-  the pull requests open in October 2026.
+  the pull requests open in December 2026.
 - **The API can drift.** Fork-only APIs, such as task lists and `TextRunEffect`, may change between commits, and
   code written against this fork will not always build against upstream, or the other way around.
 
@@ -61,10 +61,15 @@ The divergence lies in four areas:
   [#70](https://github.com/gonzalezreal/textual/pull/70),
   [#71](https://github.com/gonzalezreal/textual/pull/71),
   [#80](https://github.com/gonzalezreal/textual/pull/80),
-  [#92](https://github.com/gonzalezreal/textual/pull/92)); stale content after markup changes
+  [#92](https://github.com/gonzalezreal/textual/pull/92),
+  [#100](https://github.com/gonzalezreal/textual/pull/100),
+  [#102](https://github.com/gonzalezreal/textual/pull/102), and the empty paragraph fix from
+  [#88](https://github.com/gonzalezreal/textual/pull/88)); stale content after markup changes
   ([#86](https://github.com/gonzalezreal/textual/pull/86)); caller attributes kept on code blocks
-  ([#83](https://github.com/gonzalezreal/textual/pull/83)); and attachment accessibility labels
-  ([#91](https://github.com/gonzalezreal/textual/pull/91)).
+  ([#83](https://github.com/gonzalezreal/textual/pull/83)); attachment accessibility labels
+  ([#91](https://github.com/gonzalezreal/textual/pull/91)); and an opt-in
+  `.textual.softBreakMode(.lineBreak)` that keeps single newlines as line breaks
+  ([#96](https://github.com/gonzalezreal/textual/pull/96)).
 
 The rest of this README documents the fork as it stands. The badges above and the documentation link
 below still point at the upstream project and do not cover the changes listed here.
