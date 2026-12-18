@@ -71,6 +71,15 @@
       #expect(model.caretRect(for: model.endPosition) != .zero)
     }
 
+    @Test
+    func startsInsideBlockAfterLayoutReset() throws {
+      let model = try TextSelectionModel(fixtureName: "two-paragraphs-bidi")
+      let range = TextRange(start: model.startPosition, end: model.endPosition)
+      model.setLayoutCollection(EmptyTextLayoutCollection())
+
+      #expect(!model.startsInsideBlock(range))
+    }
+
     @Test(arguments: [false, true])
     func hitTestingEmptyRunsAndSlices(hasRun: Bool) {
       let rect = CGRect(x: 0, y: 0, width: 100, height: 20)

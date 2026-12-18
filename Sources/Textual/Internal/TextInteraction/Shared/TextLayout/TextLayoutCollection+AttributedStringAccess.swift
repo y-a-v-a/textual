@@ -8,7 +8,7 @@
 
     /// Whether the text in `range` starts partway through a layout rather than at its start.
     func startsInsideLayout(_ range: TextRange) -> Bool {
-      guard !range.isCollapsed else { return false }
+      guard contains(range), !range.isCollapsed else { return false }
 
       let lowerBound = localCharacterIndex(at: range.start)
       let length = layouts[range.start.indexPath.layout].attributedString.length
