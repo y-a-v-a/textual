@@ -24,6 +24,7 @@ extension TextFragment {
 
     @ObservationIgnored private let content: Content
     @ObservationIgnored private let liftsBackgroundColors: Bool
+    @ObservationIgnored private let keepsInlineIntents: Bool
     @ObservationIgnored private let cache: NSCache<KeyBox<[AttachmentKey: CGSize]>, Box<Text>>
 
     /// Creates a builder whose attachments are sized for `containerSize`, when it is known.
@@ -31,10 +32,15 @@ extension TextFragment {
     /// When `liftsBackgroundColors` is set, run background colors are carried as
     /// `TextBackgroundAttribute` for `TextBackgroundView` to paint, instead of being drawn by
     /// the `Text` itself.
+    ///
+    /// When `keepsInlineIntents` is set, runs with an inline intent carry it as
+    /// `InlinePresentationIntentAttribute`, so that copying a selection keeps its formatting. Each of
+    /// those runs then needs a `Text` of its own, so it is only worth setting for selectable text.
     init(
       _ content: Content,
       containerSize: CGSize? = nil,
       liftsBackgroundColors: Bool = false,
+      keepsInlineIntents: Bool = false,
       environment: TextEnvironmentValues
     ) {
       let attachmentSizes = content.attachmentSizes(
@@ -46,10 +52,12 @@ extension TextFragment {
         attributedString: content,
         attachmentSizes: attachmentSizes,
         liftsBackgroundColors: liftsBackgroundColors,
+        keepsInlineIntents: keepsInlineIntents,
         in: environment
       )
       self.content = content
       self.liftsBackgroundColors = liftsBackgroundColors
+      self.keepsInlineIntents = keepsInlineIntents
       self.accessibilityLabel = content.accessibilityLabel()
       self.cache = NSCache()
       self.cache.countLimit = 10
@@ -68,6 +76,7 @@ extension TextFragment {
           attributedString: content,
           attachmentSizes: attachmentSizes,
           liftsBackgroundColors: liftsBackgroundColors,
+          keepsInlineIntents: keepsInlineIntents,
           in: environment
         )
         cache.setObject(Box(text), forKey: cacheKey)
@@ -78,17 +87,24 @@ extension TextFragment {
   }
 }
 
+// SwiftUI consumes inline intents when it resolves the font. Keep the semantics
+// alongside the rendered run so a selection can export them with any inline style.
+struct InlinePresentationIntentAttribute: TextAttribute {
+  let intent: InlinePresentationIntent
+}
+
 extension Text {
   fileprivate init(
     attributedString: some AttributedStringProtocol,
     attachmentSizes: [AttachmentKey: CGSize],
     liftsBackgroundColors: Bool,
+    keepsInlineIntents: Bool,
     in environment: TextEnvironmentValues
   ) {
-    // Only attachment placeholders, links, effects, and lifted backgrounds need a `Text` of their own; every other run can be
-    // carried by the attributed string itself. Emitting one `Text` per run and concatenating
-    // them builds a deep expression tree for richly formatted prose, so consecutive plain runs
-    // are coalesced into a single `Text`.
+    // Only attachment placeholders, links, effects, lifted backgrounds, and kept inline intents need
+    // a `Text` of their own; every other run can be carried by the attributed string itself.
+    // Emitting one `Text` per run and concatenating them builds a deep expression tree for richly
+    // formatted prose, so consecutive plain runs are coalesced into a single `Text`.
     var textValues: [Text] = []
     var plainRange: Range<AttributedString.Index>?
 
@@ -104,7 +120,14 @@ extension Text {
       let effect = run.textual.textRunEffect
       let backgroundColor = liftsBackgroundColors ? run.attributes.swiftUI.backgroundColor : nil
 
-      guard link != nil || attachment != nil || effect != nil || backgroundColor != nil else {
+      let inlineIntent =
+        keepsInlineIntents
+        ? run.inlinePresentationIntent.flatMap { $0.isEmpty ? nil : $0 } : nil
+
+      guard
+        link != nil || attachment != nil || effect != nil || backgroundColor != nil
+          || inlineIntent != nil
+      else {
         // Extend the pending plain span instead of emitting a `Text` for this run.
         plainRange = (plainRange?.lowerBound ?? run.range.lowerBound)..<run.range.upperBound
         continue
@@ -141,6 +164,11 @@ extension Text {
         } else {
           text = Text(runString)
         }
+      }
+
+      // Add inline intent attribute for copying the selection
+      if let inlineIntent {
+        text = text.customAttribute(InlinePresentationIntentAttribute(intent: inlineIntent))
       }
 
       // Add link attribute for TextLinkInteraction

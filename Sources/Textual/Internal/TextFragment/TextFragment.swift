@@ -34,13 +34,15 @@ import SwiftUI
 struct TextFragment<Content: AttributedStringProtocol>: View {
   @Environment(\.textEnvironment) private var textEnvironment
 
-  #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit) && !targetEnvironment(macCatalyst)
+  #if TEXTUAL_ENABLE_TEXT_SELECTION
     @Environment(\.textSelection) private var textSelection
   #endif
 
-  // Rebuilt when the content, the text environment (fonts, dynamic type, color scheme), or
-  // whether run backgrounds are lifted out of the text changes
-  @State private var textBuilder = Memo<Tuple<Content, TextEnvironmentValues, Bool>, TextBuilder>()
+  // Rebuilt when the content, the text environment (fonts, dynamic type, color scheme), whether
+  // run backgrounds are lifted out of the text, or whether the text is selectable changes
+  @State private var textBuilder = Memo<
+    Tuple<Content, TextEnvironmentValues, Bool, Bool>, TextBuilder
+  >()
 
   // The container size last reported to a builder. A new builder starts from it, because the
   // container may not change size again to report it, such as when only the color scheme changes.
@@ -64,11 +66,14 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
       content.inlineFeatures()
     }
     let liftsBackgroundColors = hasBackgroundColors && paintsSelectionBehindText
-    let builder = textBuilder(Tuple(content, textEnvironment, liftsBackgroundColors)) {
+    let builder = textBuilder(
+      Tuple(content, textEnvironment, liftsBackgroundColors, isSelectable)
+    ) {
       TextBuilder(
         content,
         containerSize: containerSize.wrappedValue,
         liftsBackgroundColors: liftsBackgroundColors,
+        keepsInlineIntents: isSelectable,
         environment: textEnvironment
       )
     }
@@ -93,12 +98,20 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     .modifier(TextLinkInteraction(hasLinks: hasLinks))
   }
 
+  private var isSelectable: Bool {
+    #if TEXTUAL_ENABLE_TEXT_SELECTION
+      textSelection.allowsSelection
+    #else
+      false
+    #endif
+  }
+
   // On macOS the selection highlight is painted behind the text, where a background color drawn
   // by the `Text` itself would cover it. Those backgrounds are then painted by
   // TextSelectionBackground instead, below the highlight.
   private var paintsSelectionBehindText: Bool {
-    #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit) && !targetEnvironment(macCatalyst)
-      textSelection.allowsSelection
+    #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+      isSelectable
     #else
       false
     #endif
