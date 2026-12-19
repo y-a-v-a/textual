@@ -84,18 +84,19 @@ the way to a large improvement was to not build what isn't on screen (§1.4). Th
   needs a scroll view around it.
 - **Sectioned parsing**, for every `StructuredText` with a document of 8 KB or more: the source is cut
   at headings, sections are parsed concurrently, and unchanged sections are reused after an edit.
-  Documents with something that can reach past a heading (link reference definitions, HTML blocks,
+  Documents with something that can reach past a heading (link reference definitions, HTML comments,
   nested code fences) are parsed whole, as before. The result equals Foundation's for 100,000 random
-  documents and edits (`TEXTUAL_FUZZ_COUNT=50000 swift test --filter SectionedMarkdown`).
+  documents and edits (`TEXTUAL_FUZZ_COUNT=100000 swift test --filter SectionedMarkdown`).
 - **Math classified per section**, in both modes. Something that looks like math, such as a `$` in two
   places of a shell command, made the parser read the whole document an extra time to find out whether
-  it is code. Now only the sections that contain it are read again.
+  it is code. Now only the sections that contain it are read again, and only after they change.
 - **Cheaper fragments**, in both modes. Fragments without attachments or effects skip the modifiers for
   those, and have a highlight view only while something is selected. Selectable text has no tap gesture
   for links, because the selection view already opens them. An `NSCache` per fragment and several
   `@State`s are gone. A paragraph takes 22% fewer instructions and a 2×3 table 21% fewer.
 - **Documents compared by identity** (`ParsedMarkup`), in both modes. Half of the time of a reload went
   to comparing the whole document with itself, character by character, four times.
+- **No stack around a single block**, in both modes, in list items and block quotes.
 
 ### In a reader app
 
@@ -106,39 +107,50 @@ Before is `1b54b88`.
 
 | Document | Open | Reload after an edit | Search | Scroll, per frame |
 | --- | --- | --- | --- | --- |
-| generated, 12 KB | 376 → 73 (5.2×) | 103 → 22 (4.6×) | 206 → 37 (5.6×) | |
-| generated, 47 KB | 1473 → 87 (**17×**) | 380 → 40 (**9.4×**) | 805 → 52 (**15×**) | 83 → 11 (**7.8×**) |
-| generated, 188 KB | 7161 → 151 (**48×**) | 1715 → 94 (**18×**) | 3608 → 79 (**46×**) | 367 → 11 (**33×**) |
-| this repository's README, 21 KB | 267 → 79 (3.4×) | 94 → 47 (2.0×) | 155 → 48 (3.2×) | |
-| this file, 28 KB | 439 → 72 (6.1×) | 99 → 28 (3.6×) | 247 → 42 (5.9×) | |
+| generated, 12 KB | 331 → 67 (4.9×) | 95 → 25 (3.8×) | 177 → 43 (4.1×) | |
+| generated, 47 KB | 1244 → 80 (**15×**) | 313 → 40 (**7.9×**) | 629 → 52 (**12×**) | 58 → 7.8 (**7.3×**) |
+| generated, 188 KB | 5777 → 134 (**43×**) | 1270 → 84 (**15×**) | 2738 → 82 (**33×**) | 271 → 7.8 (**35×**) |
+| this repository's README, 21 KB | 235 → 77 (3.1×) | 91 → 23 (4.0×) | 141 → 53 (2.7×) | |
+| this file, 28 KB | 425 → 69 (6.1×) | 113 → 30 (3.8×) | 239 → 48 (5.0×) | |
 
 Scrolling reached the end of the shorter documents too soon to measure it.
 
 Times vary with whatever else the machine does, by a factor of two for the shortest ones. The number
-of instructions until the app is idle again hardly varies. In millions:
+of instructions until the app is idle again hardly varies. It goes down more than the time does for
+short documents: the new version gets about half as many instructions done per millisecond, probably
+because the processor doesn't reach its full speed in a short burst. In millions:
 
 | Document | Open | Reload after an edit | Search |
 | --- | --- | --- | --- |
-| generated, 12 KB | 3388 → 393 (**8.6×**) | 786 → 143 (5.5×) | 2925 → 279 (**10×**) |
-| generated, 47 KB | 13804 → 814 (**17×**) | 3107 → 285 (**11×**) | 7827 → 366 (**21×**) |
-| generated, 188 KB | 63561 → 2524 (**25×**) | 13195 → 958 (**14×**) | 37290 → 755 (**49×**) |
-| this repository's README, 21 KB | 2562 → 615 (4.2×) | 810 → 300 (2.7×) | 1770 → 322 (5.5×) |
-| this file, 28 KB | 4882 → 554 (**8.8×**) | 1078 → 186 (5.8×) | 2859 → 255 (**11×**) |
+| generated, 12 KB | 3383 → 376 (**9.0×**) | 785 → 132 (6.0×) | 1732 → 189 (**9.1×**) |
+| generated, 47 KB | 13741 → 764 (**18×**) | 3102 → 242 (**13×**) | 6924 → 276 (**25×**) |
+| generated, 188 KB | 62995 → 2346 (**27×**) | 13077 → 780 (**17×**) | 33024 → 751 (**44×**) |
+| this repository's README, 21 KB | 2566 → 518 (5.0×) | 811 → 110 (**7.4×**) | 1763 → 390 (4.5×) |
+| this file, 28 KB | 5066 → 532 (**9.5×**) | 1121 → 167 (6.7×) | 2971 → 257 (**12×**) |
 
 With the lazy mode, the time depends on what is on screen rather than on the length of the document.
 A short document gains less because much of it is on screen. What remains is mostly the views of the
-first screenful, where every text is already measured only once per width. For this README, SwiftUI
-needs 22 ms to show its first screenful as plain `Text` in a lazy stack, and 13 ms for an empty window.
+first screenful. Only the visible blocks are built, and every text is measured only once per width.
 
-Making the blocks cheaper won't bring this README to 7 times, which takes 328 million instructions for
-the first frame. Switching off the layers around the text one at a time, in an experiment that isn't
-in the repository, saved at most 4% each:
+How far is 7 times? The best case is to parse the document and draw the first screenful as one plain
+`Text`, without list markers, tables, selection or spacing. Textual alone, milliseconds until the
+first frame:
 
-| Million instructions | Plain `Text` | Now | Without any of the layers |
+| Document | Before | 7 times | Best case | Of which parsing |
+| --- | --- | --- | --- | --- |
+| generated, 12 KB | 322 | 46 | 12 | 3 |
+| this repository's README, 21 KB | 228 | 33 | 27 | 15 |
+
+The lazy mode took 46 and 56 ms in that session, and 58 and 72 ms in a longer one. So for the README
+everything that `Text` can't do would have to fit in 6 ms. Making the blocks cheaper isn't enough
+for that. Switching off the layers around the text one at a time, in an experiment before the last
+two changes to the parser and the list items, saved at most 4% each:
+
+| Million instructions | Plain `Text` | Textual | Without any of the layers |
 | --- | --- | --- | --- |
 | one more paragraph | 1.05 | 3.9 | 2.3 |
 | one more list item | 1.05 | 8.3 | 4.4 |
-| first frame of this README, lazy (2298 before) | | 562 | 439 |
+| first frame of this README, lazy | | 562 | 439 |
 
 Without any of them there is no selection, styling, block spacing or inline formatting.
 
@@ -157,18 +169,20 @@ With eight documents scrolling at once as a stress test, 9 of 640 single scrolls
 
 | Scenario | Before | Lazy | Eager (default) |
 | --- | --- | --- | --- |
-| open | 325 / 1261 / 5942 | 64 / 71 / 116 | 270 / 1039 / 4733 |
-| reload after an edit | 56 / 159 / 661 | 17 / 28 / 60 | 37 / 90 / 352 |
-| highlight search matches | 88 / 300 / 1280 | 29 / 45 / 103 | 65 / 218 / 937 |
-| resize | 54 / 155 / 698 | 12 / 12 / 12 | 46 / 167 / 674 |
-| change the font size | 186 / 712 / 3053 | 36 / 33 / 32 | 172 / 662 / 2720 |
+| open | 284 / 1186 / 5800 | 58 / 65 / 103 | 255 / 961 / 4245 |
+| reload after an edit | 32 / 143 / 662 | 17 / 23 / 49 | 40 / 87 / 316 |
+| highlight search matches | 62 / 270 / 1219 | 25 / 38 / 91 | 68 / 204 / 784 |
+| resize | 28 / 156 / 754 | 13 / 9 / 12 | 56 / 154 / 569 |
+| change the font size | 155 / 640 / 3192 | 37 / 22 / 31 | 181 / 632 / 2416 |
 | scroll, per frame | 13 / 69 / 307 | 10 / 10 / 10 | 10 / 54 / 246 |
 
 Parsing a new document went from 52 to 12 ms at 47 KB and from 217 to 41 ms at 188 KB. Parsing it
 again after an edit takes 4 and 17 ms.
 
-The default mode opens documents 1.2–1.3 times as fast and reloads them 1.5–1.9 times as fast.
-Resizing and changing the font size take the same number of instructions as before.
+The default mode opens documents 1.1–1.4 times as fast. It reloads the longer ones 1.6–2.1 times as
+fast. The times of its shorter updates at 12 KB vary too much to compare, but none of the updates
+takes more instructions than before, and a reload takes less than half. The scroll times are from an
+earlier session.
 
 ## Tables (2026-11-07, `perf/table-rendering`)
 
