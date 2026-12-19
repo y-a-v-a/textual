@@ -47,7 +47,7 @@ The divergence lies in five areas:
 - **Long documents** — an opt-in lazy mode that builds blocks as they scroll into view, with text
   selection and copying that still cover the whole document (see [Long Documents](#long-documents)),
   and a Markdown parser that works on sections concurrently and reuses the ones that didn't change.
-  In a reader app, a new 47 KB document opens 16 times faster than before, and a 188 KB one 43 times.
+  In a reader app, a new 47 KB document opens 16 times faster than before, and a 188 KB one 44 times.
   The [measurements](./TEXTUAL_PERF.md#long-documents-2026-12-19-perffaster-rendering) also list what
   improves less, such as short documents.
 - **Fixes** — list item spacing reacts to environment changes, escaped task list markers stay

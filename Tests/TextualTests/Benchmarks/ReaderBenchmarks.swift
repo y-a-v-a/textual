@@ -6,7 +6,9 @@
 //     --filter ReaderBenchmarks
 //
 // TEXTUAL_BENCH_SECTIONS picks the document sizes, such as "25,100", and TEXTUAL_BENCH_MODE=eager
-// measures the default layout mode instead of the lazy one. To measure a revision without layout
+// measures the default layout mode instead of the lazy one. TEXTUAL_BENCH_FILE opens a Markdown file
+// as well, next to the same lines as plain `Text`. Instruction counts (in millions) depend much less
+// on what else the machine is doing than times do. To measure a revision without layout
 // modes, remove the line that sets the mode.
 #if os(macOS)
   import AppKit
@@ -45,6 +47,17 @@
         }
         if runs("floor") { await floor(document, label: "[\(sections)] plain-text-floor") }
       }
+
+      if let path = Self.environment["TEXTUAL_BENCH_FILE"] {
+        let document = try String(contentsOfFile: path, encoding: .utf8)
+        for run in 1...5 {
+          // New text in every section, as in `document(sections:name:)`
+          let lines = document.components(separatedBy: "\n")
+            .map { $0.hasPrefix("#") ? "\($0) \(run)" : $0 }
+          await open(lines.joined(separator: "\n"), label: "[file] open")
+        }
+        await floor(document, label: "[file] plain-text-floor")
+      }
     }
 
     private func runs(_ scenario: String) -> Bool {
@@ -70,6 +83,7 @@
     private func open(_ document: String, label: String?) async {
       await idle(0.3)
       let cpu = processCPU()
+      let work = instructions()
       var host: ReaderHost?
       let first = milliseconds {
         host = ReaderHost(Reader(markdown: document))
@@ -77,9 +91,11 @@
       }
       await host?.settle()
       let total = processCPU() - cpu
+      let totalWork = instructions() - work
       if let label {
         report("\(label) first-frame", first)
         report("\(label) cpu-until-idle", total)
+        print("BENCH \(label) instructions \(Int(totalWork))M")
         print("BENCH \(label) content-height \(Int(host?.contentHeight ?? 0))pt")
       }
       host?.close()
@@ -118,9 +134,11 @@
     ) async {
       var frames: [Double] = []
       var totals: [Double] = []
+      var work: [Double] = []
       for step in 1...4 {
         await idle(0.1)
         let cpu = processCPU()
+        let before = instructions()
         frames.append(
           milliseconds {
             apply(&host.reader, step)
@@ -128,9 +146,11 @@
           })
         await host.settle()
         totals.append(processCPU() - cpu)
+        work.append(instructions() - before)
       }
       report("\(label) first-frame", frames.sorted()[1])
       report("\(label) cpu-until-idle", totals.sorted()[1])
+      print("BENCH \(label) instructions \(Int(work.sorted()[1]))M")
     }
 
     // Scrolls through the whole document, a third of a screen per frame
@@ -140,6 +160,7 @@
       await host.settle()
 
       var frames: [Double] = []
+      let work = instructions()
       for step in 0..<240 {
         frames.append(
           milliseconds {
@@ -148,6 +169,7 @@
           })
         await idle(0.004)
       }
+      print("BENCH \(label) instructions \(Int(instructions() - work))M")
       frames.sort()
       report("\(label) frame-median", frames[frames.count / 2])
       report("\(label) frame-p95", frames[frames.count * 95 / 100])
@@ -213,6 +235,17 @@
     let start = DispatchTime.now().uptimeNanoseconds
     body()
     return Double(DispatchTime.now().uptimeNanoseconds - start) / 1e6
+  }
+
+  /// The instructions that this process has executed, in millions.
+  private func instructions() -> Double {
+    var usage = rusage_info_v4()
+    _ = withUnsafeMutablePointer(to: &usage) {
+      $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) {
+        proc_pid_rusage(getpid(), RUSAGE_INFO_V4, $0)
+      }
+    }
+    return Double(usage.ri_instructions) / 1e6
   }
 
   private func processCPU() -> Double {

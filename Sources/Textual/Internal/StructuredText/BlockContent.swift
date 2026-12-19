@@ -22,11 +22,28 @@ extension StructuredText {
         content.blockSlices(parent: parent)
       }
 
-      BlockVStack {
-        ForEach(slices.indices, id: \.self) { index in
-          let slice = slices[index]
-          Block(intent: slice.intent, content: slice.content)
-        }
+      BlockVStack(slices: slices)
+    }
+  }
+
+  /// The top-level blocks of a document.
+  struct DocumentContent: View {
+    @State private var blockSlices = Memo<ParsedMarkup, [AttributedString.BlockSlice]>()
+
+    let markup: ParsedMarkup
+
+    var body: some View {
+      BlockVStack(slices: blockSlices(markup) { markup.attributedString.blockSlices() })
+    }
+  }
+}
+
+extension StructuredText.BlockVStack
+where Content == ForEach<Range<Int>, Int, StructuredText.Block> {
+  fileprivate init(slices: [AttributedString.BlockSlice]) {
+    self.init {
+      ForEach(slices.indices, id: \.self) { index in
+        StructuredText.Block(intent: slices[index].intent, content: slices[index].content)
       }
     }
   }

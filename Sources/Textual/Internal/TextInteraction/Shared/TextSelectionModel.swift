@@ -18,12 +18,18 @@
         selectionWillChange?()
       }
       didSet {
+        if hasSelection != (selectedRange != nil) {
+          hasSelection.toggle()
+        }
         if selectedRange != nil {
           coordinator?.modelDidSelectText(self)
         }
         selectionDidChange?()
       }
     }
+
+    /// Whether `selectedRange` is set, for views that don't need to know about every change of it.
+    private(set) var hasSelection = false
 
     @ObservationIgnored
     var selectionWillChange: (() -> Void)?

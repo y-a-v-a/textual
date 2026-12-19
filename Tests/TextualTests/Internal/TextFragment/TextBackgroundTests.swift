@@ -39,7 +39,8 @@
       let hostingView = NSHostingView(
         rootView: InlineText(markdown: "Run `swift build` then `swift test --parallel` now.")
           .textual.inlineStyle(
-            InlineStyle().code(.monospaced, .fontScale(0.85), .backgroundColor(Color(red: 1, green: 0, blue: 0)))
+            InlineStyle().code(
+              .monospaced, .fontScale(0.85), .backgroundColor(Color(red: 1, green: 0, blue: 0)))
           )
           .textual.textSelection(.enabled)
           .frame(width: 240)
@@ -63,6 +64,75 @@
       Self.settle(hostingView)
 
       #expect(Self.countRedPixels(in: hostingView) == 0)
+    }
+
+    // Fragments only have a view for the highlight while something is selected
+    @Test func highlightsPlainTextWhileItIsSelected() throws {
+      let (window, hostingView) = Self.host(
+        StructuredText(markdown: "A paragraph of plain text.\n\nAnother one."))
+      defer { window.close() }
+      let interactionView = try #require(Self.interactionView(in: hostingView))
+
+      let before = try #require(Self.snapshot(hostingView)?.tiffRepresentation)
+      interactionView.selectAll(nil)
+      Self.settle(hostingView)
+      let selected = try #require(Self.snapshot(hostingView)?.tiffRepresentation)
+      interactionView.model.selectedRange = nil
+      Self.settle(hostingView)
+      let after = try #require(Self.snapshot(hostingView)?.tiffRepresentation)
+
+      #expect(before != selected)
+      #expect(before == after)
+    }
+
+    // Selectable text has no tap gesture for its links, the selection view opens them
+    @Test func clickingALinkInSelectableTextOpensItOnce() throws {
+      var opened: [URL] = []
+      let (window, hostingView) = Self.host(
+        StructuredText(markdown: "[A link that fills the line](https://example.com/a)")
+          .environment(
+            \.openURL,
+            OpenURLAction {
+              opened.append($0)
+              return .handled
+            }))
+      defer { window.close() }
+
+      let interactionView = try #require(Self.interactionView(in: hostingView))
+      let bounds = interactionView.bounds
+      let point = interactionView.convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
+      let hitView = try #require(hostingView.hitTest(point))
+      #expect(hitView === interactionView)
+
+      // A window that isn't on screen doesn't deliver events, so the view gets them directly
+      func event(_ type: NSEvent.EventType) throws -> NSEvent {
+        try #require(
+          NSEvent.mouseEvent(
+            with: type, location: point, modifierFlags: [], timestamp: 0,
+            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+            pressure: 1))
+      }
+      hitView.mouseDown(with: try event(.leftMouseDown))
+      hitView.mouseUp(with: try event(.leftMouseUp))
+      Self.settle(hostingView)
+      #expect(opened == [URL(string: "https://example.com/a")!])
+    }
+
+    private static func host(_ content: some View) -> (NSWindow, NSView) {
+      let hostingView = NSHostingView(
+        rootView: content
+          .textual.textSelection(.enabled)
+          .frame(width: 240, height: 80)
+          .background(Color.white)
+          .environment(\.colorScheme, .light))
+      let window = NSWindow(
+        contentRect: NSRect(x: 0, y: 0, width: 240, height: 80), styleMask: .borderless,
+        backing: .buffered, defer: false)
+      window.isReleasedWhenClosed = false
+      window.appearance = NSAppearance(named: .aqua)
+      window.contentView = hostingView
+      settle(hostingView)
+      return (window, hostingView)
     }
 
     private static func settle(_ view: NSView) {
@@ -135,16 +205,16 @@
     // as enabled.
     private static func bitmap(selectable: Bool, scale: CGFloat) throws -> NSBitmapImageRep {
       let content = TextFragment(Self.content)
-      .environment(
-        \.textSelection,
-        selectable ? EnabledTextSelectability.self : DisabledTextSelectability.self
-      )
-      .frame(width: 240, alignment: .leading)
-      .coordinateSpace(.textContainer)
-      .fixedSize(horizontal: false, vertical: true)
-      .background(Color.white)
-      .environment(\.colorScheme, .light)
-      .environment(\.displayScale, scale)
+        .environment(
+          \.textSelection,
+          selectable ? EnabledTextSelectability.self : DisabledTextSelectability.self
+        )
+        .frame(width: 240, alignment: .leading)
+        .coordinateSpace(.textContainer)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
+        .environment(\.displayScale, scale)
 
       let renderer = ImageRenderer(content: content)
       renderer.scale = scale

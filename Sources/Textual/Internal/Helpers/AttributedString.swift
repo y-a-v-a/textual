@@ -36,16 +36,16 @@ extension AttributedStringProtocol {
     var hasBackgroundColors = false
 
     for run in runs {
-      if let attachment = run.attributes[keyPath: \.textual.attachment] {
+      if let attachment = run.textual.attachment {
         attachments.insert(attachment)
       }
-      if run.attributes[keyPath: \.link] != nil {
+      if run.link != nil {
         hasLinks = true
       }
-      if run.attributes[keyPath: \.textual.textRunEffect] != nil {
+      if run.textual.textRunEffect != nil {
         hasTextRunEffects = true
       }
-      if run.attributes[keyPath: \.swiftUI.backgroundColor] != nil {
+      if run[AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] != nil {
         hasBackgroundColors = true
       }
     }

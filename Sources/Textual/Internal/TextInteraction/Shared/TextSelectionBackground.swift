@@ -20,14 +20,17 @@ struct TextSelectionBackground: ViewModifier {
 
   #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit) && !targetEnvironment(macCatalyst)
     @Environment(\.textSelection) private var textSelection
+    @Environment(TextSelectionModel.self) private var textSelectionModel: TextSelectionModel?
   #endif
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit) && !targetEnvironment(macCatalyst)
       if textSelection.allowsSelection {
+        let hasSelection = textSelectionModel?.hasSelection == true
         content
           .backgroundPreferenceValue(Text.LayoutKey.self) { value in
-            if let anchoredLayout = value.first {
+            // Every fragment has this background, and most of the time there is nothing to draw
+            if drawsTextBackgrounds || hasSelection, let anchoredLayout = value.first {
               GeometryReader { geometry in
                 let origin = geometry[anchoredLayout.origin]
                 ZStack {

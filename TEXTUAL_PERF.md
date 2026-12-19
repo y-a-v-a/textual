@@ -76,7 +76,7 @@ intent-identity ForEach ids, and the benchmark harness.
 ## Long documents (2026-12-19, `perf/faster-rendering`)
 
 Building views was almost all of the cost of showing a document, spread evenly over the blocks, so
-the way to a large improvement was to not build what isn't on screen (§1.4). Two changes:
+the way to a large improvement was to not build what isn't on screen (§1.4). The changes:
 
 - **`.textual.blockLayoutMode(.lazy)`**, opt-in: blocks go in a `LazyVStack` that collapses margins
   like `BlockVStack`. The selection model still sees the whole document, because text stands in for
@@ -87,33 +87,44 @@ the way to a large improvement was to not build what isn't on screen (§1.4). Tw
   Documents with something that can reach past a heading (link reference definitions, HTML blocks,
   nested code fences) are parsed whole, as before. The result equals Foundation's for 100,000 random
   documents and edits (`TEXTUAL_FUZZ_COUNT=50000 swift test --filter SectionedMarkdown`).
+- **Cheaper fragments**, in both modes. Fragments without attachments or effects skip the modifiers for
+  those, and have a highlight view only while something is selected. Selectable text has no tap gesture
+  for links, because the selection view already opens them. An `NSCache` per fragment and several
+  `@State`s are gone. A paragraph takes 22% fewer instructions and a 2×3 table 21% fewer.
+- **Documents compared by identity** (`ParsedMarkup`), in both modes. Half of the time of a reload went
+  to comparing the whole document with itself, character by character, four times.
 
 ### In a reader app
 
 Twain's own `ContentView`, from a file to a drawn 720×800 window, with selection, math, search and
 task list markers. Milliseconds until the first frame, release build, Apple M2, macOS 27.2.1. Medians
-of 5 runs, averaged over two alternating rounds; every opened document is new to the parser's cache.
+of 5 runs in each of three alternating rounds; every opened document is new to the parser's cache.
 Before is `1b54b88`.
 
 | Document | Open | Reload after an edit | Search | Scroll, per frame |
 | --- | --- | --- | --- | --- |
-| generated, 12 KB | 317 → 64 (5.0×) | 45 → 25 (1.8×) | 193 → 53 (3.7×) | 10 → 8.9 (1.2×) |
-| generated, 47 KB | 1266 → 77 (**16×**) | 281 → 51 (5.5×) | 676 → 76 (**8.9×**) | 55 → 8.9 (6.2×) |
-| generated, 188 KB | 5916 → 139 (**43×**) | 1189 → 129 (**9.2×**) | 2911 → 102 (**29×**) | 254 → 8.8 (**29×**) |
-| this repository's README, 21 KB | 221 → 87 (2.5×) | 61 → 49 (1.2×) | 136 → 63 (2.2×) | 4.0 → 4.3 (0.9×) |
-| this file, 28 KB | 364 → 71 (5.2×) | 73 → 42 (1.7×) | 208 → 57 (3.7×) | 7.8 → 5.2 (1.5×) |
+| generated, 12 KB | 364 → 75 (4.9×) | 106 → 26 (4.2×) | 187 → 38 (4.9×) | |
+| generated, 47 KB | 1388 → 85 (**16×**) | 356 → 44 (**8.2×**) | 736 → 52 (**14×**) | 74 → 9.7 (**7.6×**) |
+| generated, 188 KB | 6611 → 150 (**44×**) | 1491 → 91 (**16×**) | 3216 → 89 (**36×**) | 328 → 9.9 (**33×**) |
+| this repository's README, 21 KB | 260 → 87 (3.0×) | 87 → 46 (1.9×) | 141 → 50 (2.8×) | |
+| this file, 28 KB | 434 → 74 (5.8×) | 107 → 38 (2.8×) | 245 → 42 (5.9×) | |
 
-Some work follows the first frame. All of the processor time until the app is idle again, which for a
-search includes scrolling to the match:
+Scrolling reached the end of the shorter documents too soon to measure it.
+
+Times vary with whatever else the machine does, by a factor of two for the shortest ones. The number
+of instructions until the app is idle again hardly varies. In millions:
 
 | Document | Open | Reload after an edit | Search |
 | --- | --- | --- | --- |
-| generated, 12 KB | 413 → 87 (4.7×) | 46 → 30 (1.5×) | 346 → 85 (4.1×) |
-| generated, 47 KB | 1580 → 160 (**9.9×**) | 284 → 54 (5.3×) | 838 → 101 (**8.3×**) |
-| generated, 188 KB | 7273 → 398 (**18×**) | 1199 → 132 (**9.1×**) | 3591 → 122 (**30×**) |
+| generated, 12 KB | 3388 → 391 (**8.7×**) | 786 → 143 (5.5×) | 2892 → 278 (**10×**) |
+| generated, 47 KB | 13820 → 812 (**17×**) | 3103 → 286 (**11×**) | 7804 → 375 (**21×**) |
+| generated, 188 KB | 64560 → 2523 (**26×**) | 13118 → 957 (**14×**) | 36440 → 753 (**48×**) |
+| this repository's README, 21 KB | 2565 → 671 (3.8×) | 809 → 356 (2.3×) | 1761 → 323 (5.5×) |
+| this file, 28 KB | 4690 → 621 (**7.5×**) | 1031 → 268 (3.8×) | 2750 → 250 (**11×**) |
 
 With the lazy mode, the time depends on what is on screen rather than on the length of the document.
-A short document gains less because much of it is on screen.
+A short document gains less because much of it is on screen, and this README can't become 7 times
+faster: showing its lines as plain SwiftUI `Text` takes 36–63 ms, where Textual took 205–228 ms.
 
 Twain needs more than the one line that turns the mode on. Its search scrolled to a fraction of the
 document's height, which is now an estimate: 16,600 instead of 11,000 points for this README right
@@ -125,20 +136,23 @@ With eight documents scrolling at once as a stress test, 9 of 640 single scrolls
 
 ### Textual alone
 
-`ReaderBenchmarks`, which has the command to run it. Milliseconds at 47 KB / 188 KB:
+`ReaderBenchmarks`, which has the command to run it. Milliseconds until the first frame at 12 KB /
+47 KB / 188 KB, medians of three alternating rounds:
 
 | Scenario | Before | Lazy | Eager (default) |
 | --- | --- | --- | --- |
-| parse a new document | 52 / 217 | 12 / 41 | 12 / 41 |
-| parse it again | 52 / 217 | 4 / 17 | 4 / 17 |
-| open | 1148 / 5373 | 79 / 119 | 1144 / 5264 |
-| reload after an edit | 141 / 601 | 50 / 123 | 104 / 393 |
-| highlight search matches | 277 / 1093 | 50 / 108 | 234 / 905 |
-| resize | 144 / 587 | 14 / 15 | 137 / 580 |
-| change the font size | 618 / 2622 | 33 / 35 | 624 / 2669 |
-| scroll, per frame | 54 / 252 | 10 / 10 | 57 / 263 |
+| open | 325 / 1261 / 5942 | 64 / 71 / 116 | 270 / 1039 / 4733 |
+| reload after an edit | 56 / 159 / 661 | 17 / 28 / 60 | 37 / 90 / 352 |
+| highlight search matches | 88 / 300 / 1280 | 29 / 45 / 103 | 65 / 218 / 937 |
+| resize | 54 / 155 / 698 | 12 / 12 / 12 | 46 / 167 / 674 |
+| change the font size | 186 / 712 / 3053 | 36 / 33 / 32 | 172 / 662 / 2720 |
+| scroll, per frame | 13 / 69 / 307 | 10 / 10 / 10 | 10 / 54 / 246 |
 
-The default mode gets the faster parser and nothing else that is measurable.
+Parsing a new document went from 52 to 12 ms at 47 KB and from 217 to 41 ms at 188 KB. Parsing it
+again after an edit takes 4 and 17 ms.
+
+The default mode opens documents 1.2–1.3 times as fast and reloads them 1.5–1.9 times as fast.
+Resizing and changing the font size take the same number of instructions as before.
 
 ## Tables (2026-11-07, `perf/table-rendering`)
 

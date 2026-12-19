@@ -25,7 +25,9 @@ extension TextFragment {
     @ObservationIgnored private let content: Content
     @ObservationIgnored private let liftsBackgroundColors: Bool
     @ObservationIgnored private let keepsInlineIntents: Bool
-    @ObservationIgnored private let cache: NSCache<KeyBox<[AttachmentKey: CGSize]>, Box<Text>>
+    @ObservationIgnored private let initialAttachmentSizes: [AttachmentKey: CGSize]
+    // Only text with attachments ever changes size
+    @ObservationIgnored private lazy var cache = makeCache()
 
     /// Creates a builder whose attachments are sized for `containerSize`, when it is known.
     ///
@@ -59,10 +61,7 @@ extension TextFragment {
       self.liftsBackgroundColors = liftsBackgroundColors
       self.keepsInlineIntents = keepsInlineIntents
       self.accessibilityLabel = content.accessibilityLabel()
-      self.cache = NSCache()
-      self.cache.countLimit = 10
-
-      self.cache.setObject(Box(self.text), forKey: KeyBox(attachmentSizes))
+      self.initialAttachmentSizes = attachmentSizes
     }
 
     func sizeChanged(_ size: CGSize, environment: TextEnvironmentValues) {
@@ -83,6 +82,13 @@ extension TextFragment {
 
         self.text = text
       }
+    }
+
+    private func makeCache() -> NSCache<KeyBox<[AttachmentKey: CGSize]>, Box<Text>> {
+      let cache = NSCache<KeyBox<[AttachmentKey: CGSize]>, Box<Text>>()
+      cache.countLimit = 10
+      cache.setObject(Box(text), forKey: KeyBox(initialAttachmentSizes))
+      return cache
     }
   }
 }
