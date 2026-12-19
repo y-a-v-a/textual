@@ -73,6 +73,73 @@ intent-identity ForEach ids, and the benchmark harness.
 > 10.9 s baseline, but by roughly 4–5×, not 16.6×. Re-measure the baseline before
 > quoting a figure.
 
+## Long documents (2026-12-19, `perf/faster-rendering`)
+
+Building views was almost all of the cost of showing a document, spread evenly over the blocks, so
+the way to a large improvement was to not build what isn't on screen (§1.4). Two changes:
+
+- **`.textual.blockLayoutMode(.lazy)`**, opt-in: blocks go in a `LazyVStack` that collapses margins
+  like `BlockVStack`. The selection model still sees the whole document, because text stands in for
+  the blocks that aren't built. Opt-in, because a lazy stack takes all of the width it is offered and
+  needs a scroll view around it.
+- **Sectioned parsing**, for every `StructuredText` with a document of 8 KB or more: the source is cut
+  at headings, sections are parsed concurrently, and unchanged sections are reused after an edit.
+  Documents with something that can reach past a heading (link reference definitions, HTML blocks,
+  nested code fences) are parsed whole, as before. The result equals Foundation's for 100,000 random
+  documents and edits (`TEXTUAL_FUZZ_COUNT=50000 swift test --filter SectionedMarkdown`).
+
+### In a reader app
+
+Twain's own `ContentView`, from a file to a drawn 720×800 window, with selection, math, search and
+task list markers. Milliseconds until the first frame, release build, Apple M2, macOS 27.2.1. Medians
+of 5 runs, averaged over two alternating rounds; every opened document is new to the parser's cache.
+Before is `1b54b88`.
+
+| Document | Open | Reload after an edit | Search | Scroll, per frame |
+| --- | --- | --- | --- | --- |
+| generated, 12 KB | 317 → 64 (5.0×) | 45 → 25 (1.8×) | 193 → 53 (3.7×) | 10 → 8.9 (1.2×) |
+| generated, 47 KB | 1266 → 77 (**16×**) | 281 → 51 (5.5×) | 676 → 76 (**8.9×**) | 55 → 8.9 (6.2×) |
+| generated, 188 KB | 5916 → 139 (**43×**) | 1189 → 129 (**9.2×**) | 2911 → 102 (**29×**) | 254 → 8.8 (**29×**) |
+| this repository's README, 21 KB | 221 → 87 (2.5×) | 61 → 49 (1.2×) | 136 → 63 (2.2×) | 4.0 → 4.3 (0.9×) |
+| this file, 28 KB | 364 → 71 (5.2×) | 73 → 42 (1.7×) | 208 → 57 (3.7×) | 7.8 → 5.2 (1.5×) |
+
+Some work follows the first frame. All of the processor time until the app is idle again, which for a
+search includes scrolling to the match:
+
+| Document | Open | Reload after an edit | Search |
+| --- | --- | --- | --- |
+| generated, 12 KB | 413 → 87 (4.7×) | 46 → 30 (1.5×) | 346 → 85 (4.1×) |
+| generated, 47 KB | 1580 → 160 (**9.9×**) | 284 → 54 (5.3×) | 838 → 101 (**8.3×**) |
+| generated, 188 KB | 7273 → 398 (**18×**) | 1199 → 132 (**9.1×**) | 3591 → 122 (**30×**) |
+
+With the lazy mode, the time depends on what is on screen rather than on the length of the document.
+A short document gains less because much of it is on screen.
+
+Twain needs more than the one line that turns the mode on. Its search scrolled to a fraction of the
+document's height, which is now an estimate: 16,600 instead of 11,000 points for this README right
+after opening. It has to scroll to the block with the match, which `StructuredText.scrollTargets(in:)`
+identifies, and twice, because SwiftUI occasionally drops a scroll to a block that doesn't exist yet
+(see `StructuredText.ScrollTarget`). With both, 62 of 62 searches in five documents landed on screen.
+With eight documents scrolling at once as a stress test, 9 of 640 single scrolls got lost, and none of
+480 repeated ones.
+
+### Textual alone
+
+`ReaderBenchmarks`, which has the command to run it. Milliseconds at 47 KB / 188 KB:
+
+| Scenario | Before | Lazy | Eager (default) |
+| --- | --- | --- | --- |
+| parse a new document | 52 / 217 | 12 / 41 | 12 / 41 |
+| parse it again | 52 / 217 | 4 / 17 | 4 / 17 |
+| open | 1148 / 5373 | 79 / 119 | 1144 / 5264 |
+| reload after an edit | 141 / 601 | 50 / 123 | 104 / 393 |
+| highlight search matches | 277 / 1093 | 50 / 108 | 234 / 905 |
+| resize | 144 / 587 | 14 / 15 | 137 / 580 |
+| change the font size | 618 / 2622 | 33 / 35 | 624 / 2669 |
+| scroll, per frame | 54 / 252 | 10 / 10 | 57 / 263 |
+
+The default mode gets the faster parser and nothing else that is measurable.
+
 ## Tables (2026-11-07, `perf/table-rendering`)
 
 Tables now have their own scenarios: `TextualBenchmarks/tableBenchmarks` (24 tables × 24
@@ -196,6 +263,8 @@ use it as the ForEach id (fallback to index for nil intents). Not a total fix (r
 renumbers on earlier-inserted blocks) but strictly better; pairs with the 1.1(b) barrier.
 
 ### 1.4 No laziness
+*Addressed by the opt-in lazy mode, see [Long documents](#long-documents-2026-12-19-perffaster-rendering).*
+
 `BlockVStack` uses `Group(subviews:)` — all 500 subtrees of a 500-block document are
 built even if one screenful is visible (`BlockVStack.swift:23`). `LazyVStack` conflicts
 with the margin-collapsing custom layout (`:68-145`). Genuine design tension; flagged,

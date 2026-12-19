@@ -31,7 +31,7 @@ Treat it as a moving fork:
 - **The API can drift.** Fork-only APIs, such as task lists and `TextRunEffect`, may change between commits, and
   code written against this fork will not always build against upstream, or the other way around.
 
-The divergence lies in four areas:
+The divergence lies in five areas:
 
 - **New features** — GitHub-flavored Markdown task lists rendered as checkboxes with customizable
   markers, custom text run effects drawn behind or in front of the glyphs through the `TextRunEffect`
@@ -44,6 +44,12 @@ The divergence lies in four areas:
   images by their first frame's identity. Renderer benchmarks with before/after results live in
   [`TEXTUAL_PERF.md`](./TEXTUAL_PERF.md). Its streaming figures overstate the gain: the benchmark
   never gives throttled updates a chance to run, so it largely times an empty document.
+- **Long documents** — an opt-in lazy mode that builds blocks as they scroll into view, with text
+  selection and copying that still cover the whole document (see [Long Documents](#long-documents)),
+  and a Markdown parser that works on sections concurrently and reuses the ones that didn't change.
+  In a reader app, a new 47 KB document opens 16 times faster than before, and a 188 KB one 43 times.
+  The [measurements](./TEXTUAL_PERF.md#long-documents-2026-12-19-perffaster-rendering) also list what
+  improves less, such as short documents.
 - **Fixes** — list item spacing reacts to environment changes, escaped task list markers stay
   literal instead of turning into checkboxes, text selection lets go of the previous layout
   when the content becomes empty, and copying part of a list item, quote, or table cell copies
@@ -288,6 +294,25 @@ StructuredText(markdown: markdown)
     .checkbox(incompleteSymbolName: "circle", completeSymbolName: "checkmark.circle.fill")
   )
 ```
+
+### Long Documents
+
+`StructuredText` builds every block of a document at once, which takes longer the longer the document
+is. For a long document in a vertical `ScrollView`, build blocks as they scroll into view instead:
+
+```swift
+ScrollView {
+  StructuredText(markdown: longDocument)
+    .textual.blockLayoutMode(.lazy)
+    .textual.textSelection(.enabled)
+}
+```
+
+Text selection, copying, and scrolling to a heading with `ScrollViewReader` include the blocks that
+haven't been built yet. In this mode the view takes all of the width it is offered, and its height is
+an estimate until every block has been on screen. To scroll to a search match, scroll to its block,
+which `StructuredText.scrollTargets(in:)` identifies, and not to a fraction of the height. Keep the default `.eager` mode for short content,
+for rows in a `List`, and for offscreen rendering.
 
 ### Offscreen Rendering
 
