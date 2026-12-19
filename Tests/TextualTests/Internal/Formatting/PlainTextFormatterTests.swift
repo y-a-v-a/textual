@@ -8,7 +8,7 @@ struct PlainTextFormatterTests {
   @Test func simpleParagraph() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is a simple paragraph.")
+      AttributedString(markdown: "This is a simple paragraph.")
     )
 
     // when
@@ -21,7 +21,7 @@ struct PlainTextFormatterTests {
   @Test func multipleParagraphs() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           First paragraph.
 
@@ -42,7 +42,7 @@ struct PlainTextFormatterTests {
   @Test func headings() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           # Heading 1
 
@@ -63,7 +63,7 @@ struct PlainTextFormatterTests {
   @Test func unorderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           * First item
           * Second item
@@ -82,7 +82,7 @@ struct PlainTextFormatterTests {
   @Test func orderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           1. First item
           2. Second item
@@ -101,7 +101,7 @@ struct PlainTextFormatterTests {
   @Test func nestedUnorderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           - First item
             - Nested item 1
@@ -124,7 +124,7 @@ struct PlainTextFormatterTests {
   @Test func nestedOrderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           1. First item
              1. Nested item 1
@@ -147,7 +147,7 @@ struct PlainTextFormatterTests {
   @Test func mixedNestedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           1. Ordered first
              - Unordered nested
@@ -170,7 +170,7 @@ struct PlainTextFormatterTests {
   @Test func simpleBlockQuote() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           > This is a quote.
           >
@@ -189,7 +189,7 @@ struct PlainTextFormatterTests {
   @Test func blockQuoteWithParagraphs() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           Before quote.
 
@@ -212,7 +212,7 @@ struct PlainTextFormatterTests {
   @Test func codeBlock() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           ```swift
           func hello() {
@@ -233,7 +233,7 @@ struct PlainTextFormatterTests {
   @Test func codeBlockWithSurroundingText() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           Before code.
 
@@ -257,7 +257,7 @@ struct PlainTextFormatterTests {
   @Test func simpleTable() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           | Header 1 | Header 2 |
           | --- | --- |
@@ -282,7 +282,7 @@ struct PlainTextFormatterTests {
   @Test func complexMixedContent() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           # Main Title
 
@@ -341,7 +341,7 @@ struct PlainTextFormatterTests {
   @Test func listAfterParagraph() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           Here is a paragraph.
 

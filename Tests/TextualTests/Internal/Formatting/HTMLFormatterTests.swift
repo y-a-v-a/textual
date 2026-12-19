@@ -8,7 +8,7 @@ struct HTMLFormatterTests {
   @Test func simpleParagraph() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is a simple paragraph.")
+      AttributedString(markdown: "This is a simple paragraph.")
     )
 
     // when
@@ -21,7 +21,7 @@ struct HTMLFormatterTests {
   @Test func multipleParagraphs() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           First paragraph.
 
@@ -47,7 +47,7 @@ struct HTMLFormatterTests {
   @Test func headings() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           # Heading 1
 
@@ -73,7 +73,7 @@ struct HTMLFormatterTests {
   @Test func unorderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           * First item
           * Second item
@@ -99,7 +99,7 @@ struct HTMLFormatterTests {
   @Test func orderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           1. First item
           2. Second item
@@ -125,7 +125,7 @@ struct HTMLFormatterTests {
   @Test func nestedUnorderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           - First item
             - Nested item 1
@@ -154,7 +154,7 @@ struct HTMLFormatterTests {
   @Test func nestedOrderedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           1. First item
              1. Nested item 1
@@ -183,7 +183,7 @@ struct HTMLFormatterTests {
   @Test func mixedNestedList() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           1. Ordered first
              - Unordered nested
@@ -212,7 +212,7 @@ struct HTMLFormatterTests {
   @Test func simpleBlockQuote() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           > This is a quote.
           >
@@ -237,7 +237,7 @@ struct HTMLFormatterTests {
   @Test func blockQuoteWithParagraphs() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           Before quote.
 
@@ -267,7 +267,7 @@ struct HTMLFormatterTests {
   @Test func codeBlock() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           ```swift
           func hello() {
@@ -294,7 +294,7 @@ struct HTMLFormatterTests {
   @Test func codeBlockWithoutLanguage() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           ```
           code line 1
@@ -314,7 +314,7 @@ struct HTMLFormatterTests {
   @Test func codeBlockWithSurroundingText() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           Before code.
 
@@ -347,7 +347,7 @@ struct HTMLFormatterTests {
   @Test func inlineBold() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is **bold** text.")
+      AttributedString(markdown: "This is **bold** text.")
     )
 
     // when
@@ -360,7 +360,7 @@ struct HTMLFormatterTests {
   @Test func inlineItalic() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is *italic* text.")
+      AttributedString(markdown: "This is *italic* text.")
     )
 
     // when
@@ -373,7 +373,7 @@ struct HTMLFormatterTests {
   @Test func inlineCode() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is `code` text.")
+      AttributedString(markdown: "This is `code` text.")
     )
 
     // when
@@ -386,7 +386,7 @@ struct HTMLFormatterTests {
   @Test func inlineStrikethrough() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is ~~strikethrough~~ text.")
+      AttributedString(markdown: "This is ~~strikethrough~~ text.")
     )
 
     // when
@@ -399,7 +399,7 @@ struct HTMLFormatterTests {
   @Test func inlineLink() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "Visit [example](https://example.com) site.")
+      AttributedString(markdown: "Visit [example](https://example.com) site.")
     )
 
     // when
@@ -415,7 +415,7 @@ struct HTMLFormatterTests {
   @Test func inlineBoldAndItalic() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(markdown: "This is ***bold and italic*** text.")
+      AttributedString(markdown: "This is ***bold and italic*** text.")
     )
 
     // when
@@ -428,7 +428,7 @@ struct HTMLFormatterTests {
   @Test func mixedInlineFormatting() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: "This has **bold**, *italic*, `code`, and ~~strikethrough~~."
       )
     )
@@ -447,7 +447,7 @@ struct HTMLFormatterTests {
   @Test func simpleTable() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           | Header 1 | Header 2 |
           | --- | --- |
@@ -485,7 +485,7 @@ struct HTMLFormatterTests {
   @Test func tableWithAlignment() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           | Left | Center | Right |
           | :--- | :---: | ---: |
@@ -522,7 +522,7 @@ struct HTMLFormatterTests {
   @Test func htmlEscaping() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: "Text with <tags> & \"quotes\" and 'apostrophes'."
       )
     )
@@ -538,7 +538,7 @@ struct HTMLFormatterTests {
   @Test func smartQuotesEscaping() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: "Hello \u{201C}world\u{201D} with \u{2018}smart\u{2019} quotes"
       )
     )
@@ -554,7 +554,7 @@ struct HTMLFormatterTests {
   @Test func linkWithSpecialCharacters() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: "[link](https://example.com?foo=\"bar\"&baz=1)"
       )
     )
@@ -572,7 +572,7 @@ struct HTMLFormatterTests {
   @Test func complexMixedContent() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           # Main Title
 
@@ -626,7 +626,7 @@ struct HTMLFormatterTests {
   @Test func listAfterParagraph() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           Here is a paragraph.
 
@@ -653,7 +653,7 @@ struct HTMLFormatterTests {
   @Test func thematicBreak() throws {
     // given
     let formatter = try Formatter(
-      NSAttributedString(
+      AttributedString(
         markdown: """
           First section.
 
