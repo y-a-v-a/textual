@@ -27,13 +27,14 @@ final class Formatter {
   private let attributedString: AttributedString
 
   convenience init(_ nsAttributedString: NSAttributedString, startsInsideBlock: Bool = false) {
-    self.init(
+    var attributedString =
       (try? AttributedString(
         nsAttributedString,
         including: \.textual
-      )) ?? .init(),
-      startsInsideBlock: startsInsideBlock
-    )
+      )) ?? .init()
+    attributedString.restoreBlockIntents(from: nsAttributedString)
+
+    self.init(attributedString, startsInsideBlock: startsInsideBlock)
   }
 
   init(_ attributedString: AttributedString, startsInsideBlock: Bool = false) {

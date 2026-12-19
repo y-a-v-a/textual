@@ -53,6 +53,14 @@ extension AttributedStringProtocol {
     return (attachments, hasLinks, hasTextRunEffects, hasBackgroundColors)
   }
 
+  /// The presentation intent that all of the text has in common, if there is one.
+  func blockIntent() -> PresentationIntent? {
+    guard let intent = runs.first?.presentationIntent else {
+      return nil
+    }
+    return runs.allSatisfy { $0.presentationIntent == intent } ? intent : nil
+  }
+
   func containsValues<T>(for keyPaths: Set<KeyPath<AttributeContainer, T?>>) -> Bool {
     runs.contains { run in
       keyPaths.first { keyPath in
@@ -244,5 +252,34 @@ extension TextualNamespace where Base == NSAttributedString.Key {
 
   static var presentationIntent: Base {
     .init(AttributeScopes.FoundationAttributes.PresentationIntentAttribute.name)
+  }
+
+  static var blockIntent: Base {
+    .init("Textual.BlockIntent")
+  }
+}
+
+/// A presentation intent that keeps its identity in an `NSAttributedString`.
+///
+/// AppKit and UIKit share equal attribute sets between all attributed strings, and take two
+/// `NSPresentationIntent` values for equal when only the identities of their enclosing blocks
+/// differ, such as "paragraph 3 in quote 1" and "paragraph 3 in quote 2". The text of one document
+/// can then come back with the quote or list of another one on screen. Wrapping the intent makes it
+/// compare by all of its components, and keeps it from being bridged to `NSPresentationIntent`.
+struct BlockIntent: Hashable {
+  let presentationIntent: PresentationIntent
+}
+
+extension AttributedString {
+  /// Replaces presentation intents by the ones `attributedString` keeps as `BlockIntent` values.
+  mutating func restoreBlockIntents(from attributedString: NSAttributedString) {
+    attributedString.enumerateAttribute(
+      .textual.blockIntent, in: NSRange(location: 0, length: attributedString.length)
+    ) { value, range, _ in
+      guard let value = value as? BlockIntent, let range = Range(range, in: self) else {
+        return
+      }
+      self[range].presentationIntent = value.presentationIntent
+    }
   }
 }
