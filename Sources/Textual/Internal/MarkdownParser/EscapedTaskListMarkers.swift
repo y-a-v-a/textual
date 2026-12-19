@@ -17,7 +17,12 @@ enum EscapedTaskListMarkers {
   ///
   /// This is the cheap pre-check that keeps escape handling out of the common parse path.
   static func mayContain(_ source: String) -> Bool {
-    source.contains("\\[") || source.contains("\\]")
+    // Compares bytes, because searching for a string in a long document is slow
+    var isEscaped = false
+    return source.utf8.contains { byte in
+      defer { isEscaped = byte == UInt8(ascii: "\\") }
+      return isEscaped && (byte == UInt8(ascii: "[") || byte == UInt8(ascii: "]"))
+    }
   }
 
   /// Tags parsed markers whose source spelling is escaped.

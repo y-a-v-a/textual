@@ -115,5 +115,21 @@ extension AttributedStringMarkdownParser {
       // then
       #expect(output == expected)
     }
+
+    @Test(arguments: ["$x$", "&#36;x$", "&#x24;x$", "&dollar;x&dollar;"])
+    @MainActor func expandsCharactersWrittenAsEntities(markdown: String) throws {
+      let parser = AttributedStringMarkdownParser(baseURL: nil, syntaxExtensions: [.math])
+      let output = try parser.attributedString(for: "R&D & more " + markdown)
+
+      #expect(output.runs.contains { $0.textual.attachment != nil })
+    }
+
+    @Test func keepsRunsWithoutMatches() throws {
+      let processor = PatternProcessor(syntaxExtensions: [.emoji(Fixtures.emoji)])
+      let input = try AttributedString(
+        markdown: "At 10:30 **bold: text** and *more* :unknown: text\n\n- a: b\n\n`:doge:`")
+
+      #expect(try processor.expand(input) == input)
+    }
   }
 }

@@ -21,7 +21,7 @@ import Foundation
 enum MathSource {
   /// Whether the source can contain a math expression at all.
   static func mayContain(_ source: String) -> Bool {
-    source.contains("$")
+    source.utf8.contains(UInt8(ascii: "$"))
   }
 
   /// Returns `source` with its math expressions rewritten to survive Markdown parsing.
