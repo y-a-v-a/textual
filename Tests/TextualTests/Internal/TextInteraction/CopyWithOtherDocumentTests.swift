@@ -1,11 +1,25 @@
-#if os(macOS)
-  import AppKit
+// Mac Catalyst can't create a window in a test bundle without a host app
+#if TEXTUAL_ENABLE_TEXT_SELECTION && !targetEnvironment(macCatalyst)
   import SwiftUI
   import Testing
 
+  #if os(macOS)
+    import AppKit
+
+    private typealias PlatformWindow = NSWindow
+    private typealias PlatformView = NSView
+    private typealias InteractionView = NSTextInteractionView
+  #else
+    import UIKit
+
+    private typealias PlatformWindow = UIWindow
+    private typealias PlatformView = UIView
+    private typealias InteractionView = UITextInteractionView
+  #endif
+
   @testable import Textual
 
-  // AppKit shares attribute sets between attributed strings, and takes two block intents for
+  // AppKit and UIKit share attribute sets between attributed strings, and take two block intents for
   // equal when only the identities of their enclosing blocks differ. Text copied from one document
   // must not pick up the lists and quotes of another that is on screen.
   @MainActor
@@ -24,7 +38,7 @@
     ])
     func copyKeepsBlocksTogether(other: String, markdown: String, expected: String) async throws {
       let otherWindow = show(other)
-      defer { otherWindow.close() }
+      defer { close(otherWindow) }
       let otherModel = try await model(in: otherWindow, containing: String(other.suffix(1)))
       _ = otherModel.attributedText(
         in: TextRange(start: otherModel.startPosition, end: otherModel.endPosition))
@@ -35,7 +49,7 @@
 
     private func copiedHTML(_ markdown: String) async throws -> String {
       let window = show(markdown)
-      defer { window.close() }
+      defer { close(window) }
       let last = String(markdown.suffix(5))
       let model = try await model(in: window, containing: last)
       let range = TextRange(start: model.startPosition, end: model.endPosition)
@@ -43,27 +57,50 @@
       return Formatter(text).html()
     }
 
-    private func show(_ markdown: String) -> NSWindow {
-      let window = NSWindow(
-        contentRect: NSRect(x: 0, y: 0, width: 500, height: 500),
-        styleMask: [], backing: .buffered, defer: false)
-      window.isReleasedWhenClosed = false
-      window.contentView = NSHostingView(
-        rootView: StructuredText(markdown: markdown).textual.textSelection(.enabled))
+    private func show(_ markdown: String) -> PlatformWindow {
+      let frame = CGRect(x: 0, y: 0, width: 500, height: 500)
+      let view = StructuredText(markdown: markdown).textual.textSelection(.enabled)
+      #if os(macOS)
+        let window = NSWindow(
+          contentRect: frame, styleMask: [], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: view)
+      #else
+        let window = UIWindow(frame: frame)
+        window.rootViewController = UIHostingController(rootView: view)
+        window.isHidden = false
+      #endif
       return window
     }
 
-    private func model(in window: NSWindow, containing text: String) async throws
+    private func close(_ window: PlatformWindow) {
+      #if os(macOS)
+        window.close()
+      #else
+        window.isHidden = true
+      #endif
+    }
+
+    private func layOut(_ window: PlatformWindow) -> PlatformView? {
+      #if os(macOS)
+        window.contentView?.layoutSubtreeIfNeeded()
+        return window.contentView
+      #else
+        window.layoutIfNeeded()
+        return window.rootViewController?.view
+      #endif
+    }
+
+    private func model(in window: PlatformWindow, containing text: String) async throws
       -> TextSelectionModel
     {
-      func interactionView(in view: NSView) -> NSTextInteractionView? {
-        (view as? NSTextInteractionView)
+      func interactionView(in view: PlatformView) -> InteractionView? {
+        (view as? InteractionView)
           ?? view.subviews.lazy.compactMap { interactionView(in: $0) }.first
       }
       let deadline = ContinuousClock.now + .seconds(10)
       repeat {
-        window.contentView?.layoutSubtreeIfNeeded()
-        if let model = window.contentView.flatMap(interactionView(in:))?.model, model.hasText {
+        if let model = layOut(window).flatMap(interactionView(in:))?.model, model.hasText {
           let range = TextRange(start: model.startPosition, end: model.endPosition)
           if text.isEmpty || model.text(in: range).contains(text) { return model }
         }
