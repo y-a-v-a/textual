@@ -161,6 +161,17 @@ at most 9% for lists and 6% for tables. For code blocks it was 39% for the horiz
 highlighting and 15% for the selection of their own. Both experiments predate the layouts on demand. A shortcut
 for the built-in styles would save more, but do nothing for an app with styles of its own, such as Twain.
 
+Removing everything else that could be found doesn't get the 12 KB document there either. In another
+experiment, in milliseconds until the first frame (medians of 9):
+
+| As it is | Code blocks without state updates, highlighting and selection | And no layout collection or spacing preferences | And only the first two sections parsed |
+| --- | --- | --- | --- |
+| 57.8 | 52.5 | 50.3 | 46.5 |
+
+The last one needs all of that to stay away, loses features, and is still above the 44 ms of 7 times.
+Getting a short document there takes another way to draw blocks than a SwiftUI view for each part of them,
+which the styles are made of.
+
 Twain needs more than the one line that turns the mode on. Its search scrolled to a fraction of the
 document's height, which is now an estimate: 16,600 instead of 11,000 points for this README right
 after opening. It has to scroll to the block with the match, which `StructuredText.scrollTargets(in:)`
