@@ -130,6 +130,18 @@ A short document gains less because much of it is on screen. What remains is mos
 first screenful, where every text is already measured only once per width. For this README, SwiftUI
 needs 22 ms to show its first screenful as plain `Text` in a lazy stack, and 13 ms for an empty window.
 
+Making the blocks cheaper won't bring this README to 7 times, which takes 328 million instructions for
+the first frame. Switching off the layers around the text one at a time, in an experiment that isn't
+in the repository, saved at most 4% each:
+
+| Million instructions | Plain `Text` | Now | Without any of the layers |
+| --- | --- | --- | --- |
+| one more paragraph | 1.05 | 3.9 | 2.3 |
+| one more list item | 1.05 | 8.3 | 4.4 |
+| first frame of this README, lazy (2298 before) | | 562 | 439 |
+
+Without any of them there is no selection, styling, block spacing or inline formatting.
+
 Twain needs more than the one line that turns the mode on. Its search scrolled to a fraction of the
 document's height, which is now an estimate: 16,600 instead of 11,000 points for this README right
 after opening. It has to scroll to the block with the match, which `StructuredText.scrollTargets(in:)`
