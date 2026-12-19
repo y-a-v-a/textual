@@ -128,8 +128,11 @@ resource bundles have to be copied to `Contents/Resources` of the `.xctest` firs
 
 Times vary with whatever else the machine does, by a factor of two for the shortest ones. The number
 of instructions until the app is idle again hardly varies. It goes down more than the time does for
-short documents: the new version gets about half as many instructions done per millisecond, probably
-because the processor doesn't reach its full speed in a short burst. In millions:
+short documents, because the processor takes a while to reach its full speed. Textual alone opens the
+12 KB document with 8.0 times fewer processor cycles until the first frame (948 → 119 million), but at an
+average of 1.8 GHz instead of 3.1, so in 5.4 times less time. For this README that is 4.5 times fewer
+cycles and 3.2 times less time. The benchmark's thread has the priority of an app's main thread, so an app
+that was idle before has the same times. In millions:
 
 | Document | Open | Reload after an edit | Search |
 | --- | --- | --- | --- |
