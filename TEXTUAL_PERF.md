@@ -97,12 +97,14 @@ the way to a large improvement was to not build what isn't on screen (§1.4). Th
 - **Documents compared by identity** (`ParsedMarkup`), in both modes. Half of the time of a reload went
   to comparing the whole document with itself, character by character, four times.
 - **No stack around a single block**, in both modes, in list items and block quotes.
-- **Text layouts on demand**, in the lazy mode on macOS. Making text selectable had SwiftUI resolve and
+- **Text layouts on demand**, in the lazy mode on macOS 26 and later. Making text selectable had SwiftUI resolve and
   publish the layout of every text on screen: 1.9 million instructions each, against 1.4 million to draw
   it. Now the text does so once something uses the layouts. A click, a drag or a command gets them right
   away. The pointer needs them to find links, and asks for them 150 ms after it reaches the text. The
   work moves rather than disappears: at 12 KB, opening takes 5 ms less, and getting the layouts 24 ms
-  instead of 4, once per document. Scrolling takes 28% fewer instructions until then.
+  instead of 4, once per document. Scrolling takes 28% fewer instructions until then. In macOS 15, layouts
+  that are asked for later don't arrive until something else updates the document, so there the text
+  publishes them from the start.
 
 ### In a reader app
 

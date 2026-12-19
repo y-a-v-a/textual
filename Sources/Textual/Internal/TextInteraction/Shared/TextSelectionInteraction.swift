@@ -68,7 +68,7 @@ struct TextSelectionInteraction: ViewModifier {
     // block at once.
     private var isOnDemand: Bool {
       #if canImport(AppKit) && !targetEnvironment(macCatalyst)
-        lazyBlocks != nil || lazyBlockID != nil
+        TextSelectionModel.supportsLayoutsOnDemand && (lazyBlocks != nil || lazyBlockID != nil)
       #else
         false
       #endif

@@ -97,7 +97,7 @@ private struct HidesTextLayouts: ViewModifier {
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit) && !targetEnvironment(macCatalyst)
-      if lazyBlockID != nil {
+      if TextSelectionModel.supportsLayoutsOnDemand, lazyBlockID != nil {
         content.transformPreference(RequestedTextLayoutKey.self) { $0 = [] }
       } else {
         content.transformPreference(Text.LayoutKey.self) { $0 = [] }

@@ -63,6 +63,13 @@
     @ObservationIgnored
     var publishesLayoutsOnDemand = false
 
+    /// Whether layouts that are asked for later reach the model.
+    ///
+    /// In macOS 15 they don't, until something else updates the document.
+    static var supportsLayoutsOnDemand: Bool {
+      if #available(macOS 26, *) { true } else { false }
+    }
+
     private var areLayoutsRequested = false
 
     var publishesLayouts: Bool {

@@ -232,10 +232,10 @@
       let host = Host(Self.longDocument(sections: 100), mode: .lazy)
       try await host.settle()
       host.scrollTarget = "heading-70"
-      try await host.settle()
-
-      let range = try #require(host.model.visibleText(near: host.scrollOffset))
-      #expect(range.contains("Heading 70"))
+      // The offset still moves while SwiftUI learns the height of the blocks around the heading
+      try await host.settle {
+        $0.model.visibleText(near: $0.scrollOffset)?.contains("Heading 70") == true
+      }
     }
 
     @Test func scrollsToTextInADocumentWithUnevenBlocks() async throws {

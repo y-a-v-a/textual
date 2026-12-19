@@ -28,7 +28,8 @@
       > The end
       """
 
-    @Test func publishesLayoutsWhenTheyAreUsed() throws {
+    @Test(.enabled(if: TextSelectionModel.supportsLayoutsOnDemand))
+    func publishesLayoutsWhenTheyAreUsed() throws {
       let document = try Document(mode: .lazy)
       defer { document.close() }
 
@@ -46,7 +47,8 @@
       #expect(document.codeView.model.publishesLayouts)
     }
 
-    @Test(.timeLimit(.minutes(5))) func waitsWithTheLayoutsForThePointer() async throws {
+    @Test(.enabled(if: TextSelectionModel.supportsLayoutsOnDemand), .timeLimit(.minutes(5)))
+    func waitsWithTheLayoutsForThePointer() async throws {
       let document = try Document(mode: .lazy)
       defer { document.close() }
 
