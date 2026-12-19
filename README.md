@@ -67,9 +67,11 @@ The divergence lies in four areas:
   [#88](https://github.com/gonzalezreal/textual/pull/88)); stale content after markup changes
   ([#86](https://github.com/gonzalezreal/textual/pull/86)); caller attributes kept on code blocks
   ([#83](https://github.com/gonzalezreal/textual/pull/83)); attachment accessibility labels
-  ([#91](https://github.com/gonzalezreal/textual/pull/91)); and an opt-in
+  ([#91](https://github.com/gonzalezreal/textual/pull/91)); an opt-in
   `.textual.softBreakMode(.lineBreak)` that keeps single newlines as line breaks
-  ([#96](https://github.com/gonzalezreal/textual/pull/96)).
+  ([#96](https://github.com/gonzalezreal/textual/pull/96)); and bold, italic, and code formatting
+  kept when copying a selection on macOS
+  ([#103](https://github.com/gonzalezreal/textual/pull/103)).
 
 The rest of this README documents the fork as it stands. The badges above and the documentation link
 below still point at the upstream project and do not cover the changes listed here.
