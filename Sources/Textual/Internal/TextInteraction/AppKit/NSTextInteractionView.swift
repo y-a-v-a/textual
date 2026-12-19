@@ -215,6 +215,9 @@
     // A drag or a keyboard selection can scroll, which builds blocks in a lazy document and moves
     // positions to other layouts while the anchors are in use
     private func trackPositions() {
+      model.updateLayouts = { [weak self] in
+        self?.window?.contentView?.layoutSubtreeIfNeeded()
+      }
       model.positionsDidMove = { [weak self] reconcile in
         guard let self else { return }
         dragAnchor = dragAnchor.flatMap(reconcile)

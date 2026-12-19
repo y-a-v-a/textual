@@ -17,9 +17,10 @@
     func overlayTextLayoutCollection(
       lazyBlocks: LazyBlocks? = nil,
       selectableKinds: Set<LazyBlockFragment.Kind> = [],
+      onDemand: Bool = false,
       @ViewBuilder content: @escaping (any TextLayoutCollection) -> some View
     ) -> some View {
-      overlayPreferenceValue(Text.LayoutKey.self) { value in
+      let overlay = { (value: Text.LayoutKey.Value) in
         GeometryReader { geometry in
           if let lazyBlocks {
             content(
@@ -31,6 +32,25 @@
           }
         }
       }
+      return Group {
+        if onDemand {
+          overlayPreferenceValue(RequestedTextLayoutKey.self, overlay)
+        } else {
+          overlayPreferenceValue(Text.LayoutKey.self, overlay)
+        }
+      }
+    }
+  }
+
+  /// The layouts of the fragments that were asked for them (see `TextSelectionBackground`).
+  ///
+  /// SwiftUI resolves and publishes the layout of every text inside a view that reads
+  /// `Text.LayoutKey`, so the selection of a lazy document reads this key instead.
+  struct RequestedTextLayoutKey: PreferenceKey {
+    static var defaultValue: Text.LayoutKey.Value { [] }
+
+    static func reduce(value: inout Text.LayoutKey.Value, nextValue: () -> Text.LayoutKey.Value) {
+      value += nextValue()
     }
   }
 #endif

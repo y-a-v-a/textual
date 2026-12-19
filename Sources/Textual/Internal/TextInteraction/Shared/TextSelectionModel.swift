@@ -46,8 +46,51 @@
     // selected range, which draw their highlight before the model knows their layouts.
     private var layoutGeneration = 0
 
+    /// The layouts of the text. With `publishesLayoutsOnDemand`, the first use asks for them.
+    var layoutCollection: any TextLayoutCollection {
+      if !publishesLayouts {
+        areLayoutsRequested = true
+        updateLayouts?()
+      }
+      return currentLayoutCollection
+    }
+
     @ObservationIgnored
-    private(set) var layoutCollection: any TextLayoutCollection
+    private var currentLayoutCollection: any TextLayoutCollection
+
+    /// Whether the text only publishes its layouts once they are needed, which is when someone points
+    /// at the text or selects some of it. Publishing them costs more than drawing the text.
+    @ObservationIgnored
+    var publishesLayoutsOnDemand = false
+
+    private var areLayoutsRequested = false
+
+    var publishesLayouts: Bool {
+      !publishesLayoutsOnDemand || areLayoutsRequested
+    }
+
+    @ObservationIgnored
+    private var layoutRequest: Task<Void, Never>?
+
+    /// Asks for the layouts in a moment, for uses that can wait, and calls `completion` after that.
+    ///
+    /// All text on screen publishes its layouts at once, which takes longer than a frame. That would
+    /// show when it happens in the middle of a movement.
+    @MainActor
+    func requestLayouts(after delay: Duration, completion: @escaping @MainActor () -> Void) {
+      guard !publishesLayouts, layoutRequest == nil else { return }
+      layoutRequest = Task { @MainActor [weak self] in
+        try? await Task.sleep(for: delay)
+        guard let self else { return }
+        layoutRequest = nil
+        _ = layoutCollection
+        completion()
+      }
+    }
+
+    /// Updates the views right away, so that requested layouts are there when this returns.
+    @ObservationIgnored
+    var updateLayouts: (() -> Void)?
 
     @ObservationIgnored
     private weak var coordinator: TextSelectionCoordinator?
@@ -56,25 +99,25 @@
       layoutCollection: any TextLayoutCollection = EmptyTextLayoutCollection(),
       coordinator: TextSelectionCoordinator? = nil
     ) {
-      self.layoutCollection = layoutCollection
+      self.currentLayoutCollection = layoutCollection
       setCoordinator(coordinator)
     }
 
     func setLayoutCollection(_ layoutCollection: any TextLayoutCollection) {
-      guard !layoutCollection.isEqual(to: self.layoutCollection) else {
+      guard !layoutCollection.isEqual(to: currentLayoutCollection) else {
         return
       }
 
       // Same text layouts at new positions: keep the current collection — and everything it
       // has lazily materialized — and only take over the new origins
-      if self.layoutCollection.adoptOrigins(from: layoutCollection) {
+      if currentLayoutCollection.adoptOrigins(from: layoutCollection) {
         selectionGeometryDidChange()
         return
       }
 
-      let oldLayoutCollection = self.layoutCollection
+      let oldLayoutCollection = currentLayoutCollection
       layoutCollection.takeOver(from: oldLayoutCollection)
-      self.layoutCollection = layoutCollection
+      currentLayoutCollection = layoutCollection
 
       if layoutCollection is LazyTextLayoutCollection {
         positionsDidMove? { layoutCollection.reconcileRange($0, from: oldLayoutCollection) }
@@ -110,7 +153,9 @@
     // Scrolling a lazy document changes which part of a selection has rectangles. UIKit only asks
     // for them again when it hears that the selection changed.
     private func selectionGeometryDidChange() {
-      guard selectedRange != nil, layoutCollection is LazyTextLayoutCollection else { return }
+      guard selectedRange != nil, currentLayoutCollection is LazyTextLayoutCollection else {
+        return
+      }
       selectionWillChange?()
       selectionDidChange?()
     }
