@@ -16,6 +16,8 @@
         .map(\.attributedString)
         .removingIdenticalDuplicates()
 
+      let blockIntent = first?.first?[TextFragmentAttribute.self]?.blockIntent
+
       // SwiftUI resolves inline formatting and replaces attachments during layout.
       let attributedStrings = layoutAttributedStrings.map { input in
         // Get all the lines in the layout that reference the input
@@ -23,7 +25,7 @@
           .filter { $1.attributedString === input }
           .map(\.0)
 
-        return input.applyingSemanticAttributes(in: lines)
+        return input.applyingSemanticAttributes(in: lines, blockIntent: blockIntent)
       }
 
       return .init(
@@ -110,13 +112,22 @@
   }
 
   extension NSAttributedString {
-    fileprivate func applyingSemanticAttributes(in lines: [Text.Layout.Line]) -> NSAttributedString
-    {
-      guard lines.containsSemanticAttributes else {
+    fileprivate func applyingSemanticAttributes(
+      in lines: [Text.Layout.Line], blockIntent: PresentationIntent?
+    ) -> NSAttributedString {
+      guard blockIntent != nil || lines.containsSemanticAttributes else {
         return self
       }
 
       let result = NSMutableAttributedString(attributedString: self)
+
+      if let blockIntent {
+        result.addAttribute(
+          .textual.blockIntent,
+          value: BlockIntent(presentationIntent: blockIntent),
+          range: NSRange(location: 0, length: length)
+        )
+      }
 
       for line in lines {
         for run in line {

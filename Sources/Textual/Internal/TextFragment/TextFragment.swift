@@ -53,6 +53,9 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
   // the scan happens per content change rather than per body evaluation.
   @State private var inlineFeatures = Memo<Content, InlineFeatures>()
 
+  // Only resolved for selectable text, where copying needs it
+  @State private var blockIntent = Memo<Content, PresentationIntent?>()
+
   private let content: Content
 
   init(_ content: Content) {
@@ -138,7 +141,11 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     }
 
     // The marker identifies this fragment to any `Text.Layout` consumer, so it is always applied.
-    return text.customAttribute(TextFragmentAttribute())
+    return text.customAttribute(
+      TextFragmentAttribute(
+        blockIntent: isSelectable ? blockIntent(content) { content.blockIntent() } : nil
+      )
+    )
   }
 }
 
@@ -148,6 +155,8 @@ private typealias InlineFeatures = (
 )
 
 struct TextFragmentAttribute: TextAttribute {
+  /// The presentation intent of the fragment's block, for copying. See `BlockIntent`.
+  var blockIntent: PresentationIntent?
 }
 
 extension Text.Layout {
