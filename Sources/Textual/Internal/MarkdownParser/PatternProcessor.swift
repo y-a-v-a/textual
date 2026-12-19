@@ -31,12 +31,19 @@ extension AttributedStringMarkdownParser {
         return false
       }
 
-      var isAfterAmpersand = false
-      let mayContainEntity = source.utf8.contains { byte in
-        defer { isAfterAmpersand = byte == UInt8(ascii: "&") }
-        return isAfterAmpersand && byte != UInt8(ascii: " ")
+      return tokenizer.mayMatch(source) || mayContainEntity(source)
+    }
+
+    private func mayContainEntity(_ source: String) -> Bool {
+      var start = 0
+      while let offset = source.utf8.firstOffset(of: UInt8(ascii: "&"), from: start) {
+        let next = source.utf8.index(source.utf8.startIndex, offsetBy: offset + 1)
+        if next < source.utf8.endIndex, source.utf8[next] != UInt8(ascii: " ") {
+          return true
+        }
+        start = offset + 1
       }
-      return mayContainEntity || tokenizer.mayMatch(source)
+      return false
     }
 
     func expand(_ attributedString: AttributedString) throws -> AttributedString {

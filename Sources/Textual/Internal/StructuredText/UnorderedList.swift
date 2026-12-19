@@ -8,7 +8,9 @@ extension StructuredText {
     // Cached as self-contained slices, not indices into `content`: the memo hits on content
     // equality even when the backing string changed (a streamed re-parse)
     @State private var blockSlices =
-      Memo<Tuple<AttributedSubstring, PresentationIntent.IntentType?>, [AttributedString.BlockSlice]>()
+      Memo<
+        Tuple<AttributedSubstring, PresentationIntent.IntentType?>, [AttributedString.BlockSlice]
+      >()
 
     private let intent: PresentationIntent.IntentType?
     private let content: AttributedSubstring
@@ -61,9 +63,7 @@ extension StructuredText {
       // from the text it displays
       let taskListItem = content.taskListItem
 
-      Group(
-        subviews: BlockContent(parent: intent, content: taskListItem?.content ?? content)
-      ) { block in
+      ContainedBlocks(parent: intent, content: taskListItem?.content ?? content) { block, spacing in
         let configuration = ListItemStyleConfiguration(
           marker: .init(marker(for: taskListItem)),
           block: .init(block),
@@ -73,7 +73,7 @@ extension StructuredText {
 
         AnyView(resolvedStyle)
           // The style can place the block inside a container, which hides its spacing
-          .containerValue(\.nestedBlockSpacing, block.blockSpacing)
+          .containerValue(\.nestedBlockSpacing, spacing)
       }
     }
 

@@ -59,10 +59,14 @@ struct SectionedMarkdownTests {
   @Test func certifiesOnlySafeBoundaries() {
     #expect(SectionedMarkdown.splitOffsets(in: "# a\n# b") == [4])
     #expect(SectionedMarkdown.splitOffsets(in: "~~~\n# hidden\n~~~\n# b") == [17])
+    #expect(SectionedMarkdown.splitOffsets(in: "<div>\n# hidden\n\n# b") == [16])
+    #expect(SectionedMarkdown.splitOffsets(in: "- </p>\n# hidden\n \t\n# b") == [19])
     for source in [
       "# a\n[ref]: /url\n# b", "> [ref]: /url\n# b", "- [ref]: /url\n# b",
       "<script>\n# b", "<!--\n# b", " ```\n# b", "> ```\n# b", "- ~~~\n# b",
       "a\0b\n# heading", "\u{FEFF}<!--\n# b", "<pre\u{0C}>\n# b", "<pre\u{0B}>\n# b",
+      "<PRE>\n\n# b", "<style a=b>\n\n# b", "> <textarea>\n\n# b", "<?pi\n\n# b",
+      "<div>\n```\n\n# b",
     ] {
       #expect(SectionedMarkdown.splitOffsets(in: source) == nil)
     }
@@ -164,6 +168,9 @@ struct SectionedMarkdownTests {
     "---", "title\n===", "    code\n\n    more", "[a](relative \"title\")",
     "![alt](image.png)", "é e\u{301} 🦊\u{2028}text", "a\\\n# heading", "`inline`",
     "\\# escaped", "text  \nnext", "^[extended](custom: 'value')",
+    "<div>\n# hidden\n\n", "<picture>\n  <img src=\"a.png\">\n</picture>\n\n", "</p>",
+    "- <div>\n\n  text", "> <p align=center>\n> # hidden\n>\n> # quoted", "<br/>", "<x-y a='b'>",
+    "text\n<b>\n# heading", "<custom", "<div>\n\n    code\n\n</div>\n\n", "<h1>a</h1>",
   ]
 
   private static let fragments = [

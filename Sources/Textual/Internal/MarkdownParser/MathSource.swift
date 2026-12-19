@@ -178,6 +178,23 @@ enum MathSource {
 
 /// Classifies the sections of a source as they are needed.
 private final class SourceClassifier {
+  private struct Key: Hashable {
+    let source: String
+    let failurePolicy: Int
+
+    static func == (lhs: Key, rhs: Key) -> Bool {
+      // Equal strings can have different scalars, and so different positions
+      lhs.source.utf8.elementsEqual(rhs.source.utf8) && lhs.failurePolicy == rhs.failurePolicy
+    }
+  }
+
+  // An edit leaves most sections alone. NSCache is thread-safe. The cost is the size of the source.
+  private nonisolated(unsafe) static let cache: NSCache<KeyBox<Key>, Box<SourceClassification>> = {
+    let cache = NSCache<KeyBox<Key>, Box<SourceClassification>>()
+    cache.totalCostLimit = 512 * 1024
+    return cache
+  }()
+
   private let source: String
   private let options: AttributedString.MarkdownParsingOptions
   /// The UTF-8 offsets where a section starts, and the end of the source.
@@ -235,8 +252,22 @@ private final class SourceClassifier {
     }
     let start = source.utf8.index(source.startIndex, offsetBy: section.lowerBound)
     let end = source.utf8.index(start, offsetBy: section.count)
-    let classification = try SourceClassification(String(source[start..<end]), options)
+    let sectionSource = String(source[start..<end])
+
+    // Streamed text changes the last section every time, and the only one if there are no others
+    let key =
+      section.upperBound < source.utf8.count && !options.allowsExtendedAttributes
+      ? KeyBox(Key(source: sectionSource, failurePolicy: options.failurePolicy.rawValue)) : nil
+    if let cached = key.flatMap({ Self.cache.object(forKey: $0) }) {
+      classifications[section] = cached.wrappedValue
+      return cached.wrappedValue
+    }
+
+    let classification = try SourceClassification(sectionSource, options)
     classifications[section] = classification
+    if let key {
+      Self.cache.setObject(Box(classification), forKey: key, cost: section.count)
+    }
     return classification
   }
 }

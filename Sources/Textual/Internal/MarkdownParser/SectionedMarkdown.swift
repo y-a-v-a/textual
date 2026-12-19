@@ -9,8 +9,9 @@ import Synchronization
 //
 // The document is cut right before headings that start a line. Such a heading closes every
 // paragraph, list and block quote before it, so the text on one side of it can't affect how the text
-// on the other side parses. There are exceptions, such as link reference definitions, HTML blocks
+// on the other side parses. There are exceptions, such as link reference definitions, HTML comments
 // and code blocks that may or may not be nested. A document where one could occur is parsed whole.
+// Most HTML blocks end at a blank line, so the document isn't cut before that.
 //
 // Foundation numbers the blocks of a document, and some of them leave no text behind to count.
 // Parsing a section with an extra heading at its end reveals how many numbers the section takes.
@@ -235,6 +236,7 @@ enum SectionedMarkdown {
   where Bytes.Element == UInt8, Bytes.Index == Int, Bytes.SubSequence == Bytes {
     var offsets: [Int] = []
     var fence: (character: UInt8, length: Int)?
+    var mayBeInHTMLBlock = false
     var start = bytes.startIndex
 
     while start < bytes.endIndex {
@@ -251,6 +253,10 @@ enum SectionedMarkdown {
         return nil
       }
 
+      if line.allSatisfy(\.isSpaceOrTab) {
+        mayBeInHTMLBlock = false
+      }
+
       if let open = fence {
         let marker = line.drop { $0 == .space }
         let length = marker.prefix(while: open.character.matches).count
@@ -264,13 +270,22 @@ enum SectionedMarkdown {
           return nil
         }
       } else if fenceLength >= 3 {
+        // In an HTML block it doesn't start a code block
+        if mayBeInHTMLBlock {
+          return nil
+        }
         if line.first == .backtick, line.dropFirst(fenceLength).contains(.backtick) {
           return nil
         }
         fence = line.first.map { ($0, fenceLength) }
-      } else if line.mayDefineReference || line.mayStartHTMLBlock || line.containsFence {
+      } else if line.mayDefineReference || line.containsFence {
         return nil
-      } else if start > bytes.startIndex, line.isHeading {
+      } else if let endsAtBlankLine = line.htmlBlockEndsAtBlankLine {
+        guard endsAtBlankLine else {
+          return nil
+        }
+        mayBeInHTMLBlock = true
+      } else if start > bytes.startIndex, !mayBeInHTMLBlock, line.isHeading {
         offsets.append(start)
       }
 
@@ -324,20 +339,32 @@ extension RandomAccessCollection where Element == UInt8, Index == Int, SubSequen
     }
   }
 
-  /// An HTML block can have blank lines and headings in it. It starts with a tag, a comment or a
-  /// declaration, not with an autolink such as `<https://example.com>`.
-  fileprivate var mayStartHTMLBlock: Bool {
+  /// Whether the HTML block that may start in this line ends at a blank line, or `nil` when none can
+  /// start in it.
+  ///
+  /// It starts with a tag, a comment or a declaration, not with an autolink such as
+  /// `<https://example.com>`. Comments, declarations and a few elements can have blank lines in them.
+  fileprivate var htmlBlockEndsAtBlankLine: Bool? {
     let block = drop(while: \.isContainerMarker)
 
     guard block.first == UInt8(ascii: "<"), let next = block.dropFirst().first else {
-      return false
+      return nil
     }
     guard next.isLetter else {
-      return "!?/".utf8.contains(next)
+      return next == UInt8(ascii: "/") ? true : "!?".utf8.contains(next) ? false : nil
     }
 
-    let end = block.dropFirst().drop { $0.isLetter || $0.isDigit || $0 == UInt8(ascii: "-") }.first
-    return end.map { $0.isSpaceOrTab || "/>\u{0B}\u{0C}".utf8.contains($0) } ?? true
+    let tag = block.dropFirst()
+    let name = tag.prefix { $0.isLetter || $0.isDigit || $0 == UInt8(ascii: "-") }
+    if let end = tag.dropFirst(name.count).first,
+      !end.isSpaceOrTab, !"/>\u{0B}\u{0C}".utf8.contains(end)
+    {
+      return nil
+    }
+
+    return !["script", "pre", "style", "textarea"].contains { element in
+      name.lazy.map { $0 | 0x20 }.elementsEqual(element.utf8)
+    }
   }
 
   /// A fence that doesn't start the line may be nested in a list or a block quote, and only a

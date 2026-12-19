@@ -94,7 +94,7 @@ extension StructuredText {
     }
 
     var body: some View {
-      Group(subviews: BlockContent(parent: intent, content: content)) { block in
+      ContainedBlocks(parent: intent, content: content) { block, spacing in
         let configuration = ListItemStyleConfiguration(
           marker: .init(marker),
           block: .init(block),
@@ -104,7 +104,7 @@ extension StructuredText {
 
         AnyView(resolvedStyle)
           // The style can place the block inside a container, which hides its spacing
-          .containerValue(\.nestedBlockSpacing, block.blockSpacing)
+          .containerValue(\.nestedBlockSpacing, spacing)
       }
     }
 

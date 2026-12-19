@@ -26,6 +26,53 @@ extension StructuredText {
     }
   }
 
+  /// The blocks in a container such as a list item, as a label for the container's style.
+  ///
+  /// Most containers have one block, which needs no stack to arrange it.
+  struct ContainedBlocks<Container: View>: View {
+    @State private var blockSlices =
+      Memo<
+        Tuple<AttributedSubstring, PresentationIntent.IntentType?>, [AttributedString.BlockSlice]
+      >()
+
+    private let parent: PresentationIntent.IntentType?
+    private let content: AttributedSubstring
+    private let container: (AnyView, BlockSpacing) -> Container
+
+    init(
+      parent: PresentationIntent.IntentType?,
+      content: AttributedSubstring,
+      @ViewBuilder container: @escaping (_ label: AnyView, _ spacing: BlockSpacing) -> Container
+    ) {
+      self.parent = parent
+      self.content = content
+      self.container = container
+    }
+
+    var body: some View {
+      let slices = blockSlices(Tuple(content, parent)) {
+        content.blockSlices(parent: parent)
+      }
+
+      if slices.count == 1 {
+        Group(subviews: Block(intent: slices[0].intent, content: slices[0].content)) { views in
+          if views.count == 1 {
+            // Takes the height it needs, as it does in a stack of blocks
+            container(
+              AnyView(views.fixedSize(horizontal: false, vertical: true)), views.blockSpacing)
+          } else {
+            // A style can make several views of a block
+            container(AnyView(BlockVStack { views }), views.blockSpacing)
+          }
+        }
+      } else {
+        Group(subviews: BlockVStack(slices: slices)) { stack in
+          container(AnyView(stack), stack.blockSpacing)
+        }
+      }
+    }
+  }
+
   /// The top-level blocks of a document.
   struct DocumentContent: View {
     @State private var blockSlices = Memo<ParsedMarkup, [AttributedString.BlockSlice]>()

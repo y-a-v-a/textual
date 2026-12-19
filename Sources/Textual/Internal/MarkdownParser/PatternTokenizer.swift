@@ -17,16 +17,16 @@ import Foundation
 
 struct PatternTokenizer {
   private let patterns: [Pattern]
+  private let firstBytes: Set<UInt8>
 
   init(patterns: [Pattern]) {
     self.patterns = patterns
+    self.firstBytes = Set(patterns.compactMap(\.firstCharacter.asciiValue))
   }
 
   /// Whether the text contains a character that a match can start with.
   func mayMatch(_ input: String) -> Bool {
-    input.utf8.contains { byte in
-      patterns.contains { $0.firstCharacter.asciiValue == byte }
-    }
+    firstBytes.contains { input.utf8.firstOffset(of: $0) != nil }
   }
 
   func tokenize(_ input: String) throws -> [Token] {
@@ -81,6 +81,22 @@ struct PatternTokenizer {
       }
     }
     return nil
+  }
+}
+
+extension String.UTF8View {
+  /// The offset of the first `byte` at or after `start`.
+  ///
+  /// Documents are searched for a few characters that most of them don't have, which is many times
+  /// faster this way than by looking at one element after another.
+  func firstOffset(of byte: UInt8, from start: Int = 0) -> Int? {
+    let offset = withContiguousStorageIfAvailable { bytes -> Int? in
+      guard start < bytes.count, let base = bytes.baseAddress else { return nil }
+      return memchr(base + start, Int32(byte), bytes.count - start).map {
+        UnsafeRawPointer($0) - UnsafeRawPointer(base)
+      }
+    }
+    return offset ?? Array(self).dropFirst(start).firstIndex(of: byte)
   }
 }
 
