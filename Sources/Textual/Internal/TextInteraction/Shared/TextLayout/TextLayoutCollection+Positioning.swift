@@ -3,29 +3,32 @@
 
   extension TextLayoutCollection {
     var startPosition: TextPosition {
-      TextPosition(
-        indexPath: .init(runSlice: 0, run: 0, line: 0, layout: 0),
-        affinity: layouts.count > 0 ? .downstream : .upstream
-      )
+      // The first layout can be empty (a blank paragraph, say); the document starts at the first slice there is.
+      for (layoutIndex, layout) in layouts.enumerated() {
+        for (lineIndex, line) in layout.lines.enumerated() {
+          for (runIndex, run) in line.runs.enumerated() where !run.slices.isEmpty {
+            return TextPosition(
+              indexPath: .init(runSlice: 0, run: runIndex, line: lineIndex, layout: layoutIndex),
+              affinity: .downstream
+            )
+          }
+        }
+      }
+      return TextPosition(indexPath: .init(runSlice: 0, run: 0, line: 0, layout: 0), affinity: .upstream)
     }
 
     var endPosition: TextPosition {
-      guard
-        let layout = layouts.last,
-        let line = layout.lines.last,
-        let run = line.runs.last
-      else {
-        return startPosition
+      for (layoutIndex, layout) in layouts.enumerated().reversed() {
+        for (lineIndex, line) in layout.lines.enumerated().reversed() {
+          for (runIndex, run) in line.runs.enumerated().reversed() where !run.slices.isEmpty {
+            return TextPosition(
+              indexPath: .init(runSlice: run.slices.endIndex - 1, run: runIndex, line: lineIndex, layout: layoutIndex),
+              affinity: .upstream
+            )
+          }
+        }
       }
-      return TextPosition(
-        indexPath: .init(
-          runSlice: run.slices.endIndex - 1,
-          run: line.runs.endIndex - 1,
-          line: layout.lines.endIndex - 1,
-          layout: layouts.endIndex - 1
-        ),
-        affinity: .upstream
-      )
+      return startPosition
     }
 
     func position(from position: TextPosition, offset: Int) -> TextPosition? {
@@ -91,6 +94,10 @@
       }
 
       return line.runs[indexPath.run].slices.indices.contains(indexPath.runSlice)
+    }
+
+    func contains(_ range: TextRange) -> Bool {
+      contains(range.start) && contains(range.end)
     }
 
     func localCharacterIndex(at position: TextPosition) -> Int {
@@ -190,7 +197,7 @@
     @available(iOS, unavailable)
     @available(visionOS, unavailable)
     func nextWord(from position: TextPosition) -> TextPosition? {
-      guard layouts.indices.contains(position.indexPath.layout) else {
+      guard contains(position) else {
         return nil
       }
       let layout = layouts[position.indexPath.layout]
@@ -219,7 +226,7 @@
     @available(iOS, unavailable)
     @available(visionOS, unavailable)
     func previousWord(from position: TextPosition) -> TextPosition? {
-      guard layouts.indices.contains(position.indexPath.layout) else {
+      guard contains(position) else {
         return nil
       }
       let layout = layouts[position.indexPath.layout]
@@ -253,7 +260,7 @@
     }
 
     func blockStart(for position: TextPosition) -> TextPosition? {
-      guard layouts.indices.contains(position.indexPath.layout) else {
+      guard contains(position) else {
         return nil
       }
 
@@ -274,7 +281,7 @@
     }
 
     func blockEnd(for position: TextPosition) -> TextPosition? {
-      guard layouts.indices.contains(position.indexPath.layout) else {
+      guard contains(position) else {
         return nil
       }
 
@@ -328,7 +335,10 @@
       _ position: TextPosition,
       from other: any TextLayoutCollection
     ) -> TextPosition? {
-      self.position(
+      guard other.contains(position), layouts.indices.contains(position.indexPath.layout) else {
+        return nil
+      }
+      return self.position(
         at: position.indexPath.layout,
         localCharacterIndex: other.localCharacterIndex(at: position)
       )
