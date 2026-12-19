@@ -11,7 +11,11 @@
   // `openURL`.
 
   final class NSTextInteractionView: NSView {
-    var model: TextSelectionModel
+    var model: TextSelectionModel {
+      didSet {
+        if model !== oldValue { trackPositions() }
+      }
+    }
     var exclusionRects: [CGRect]
     var openURL: OpenURLAction
 
@@ -45,6 +49,7 @@
 
       super.init(frame: .zero)
       self.wantsLayer = false
+      trackPositions()
     }
 
     required init?(coder: NSCoder) {
@@ -204,6 +209,17 @@
     override func moveParagraphForwardAndModifySelection(_ sender: Any?) {
       modifySelection { position, _ in
         model.blockEnd(for: position)
+      }
+    }
+
+    // A drag or a keyboard selection can scroll, which builds blocks in a lazy document and moves
+    // positions to other layouts while the anchors are in use
+    private func trackPositions() {
+      model.positionsDidMove = { [weak self] reconcile in
+        guard let self else { return }
+        dragAnchor = dragAnchor.flatMap(reconcile)
+        selectionAnchor =
+          selectionAnchor.flatMap { reconcile(TextRange(start: $0, end: $0)) }?.start
       }
     }
 

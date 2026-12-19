@@ -36,10 +36,18 @@ extension StructuredText {
   struct Block: View {
     private let intent: PresentationIntent.IntentType?
     private let content: AttributedSubstring
+    private let lastListOrdinal: Int?
 
-    init(intent: PresentationIntent.IntentType?, content: AttributedSubstring) {
+    /// - Parameter lastListOrdinal: When `content` is only a part of an ordered list, the ordinal
+    ///   of the list's last item.
+    init(
+      intent: PresentationIntent.IntentType?,
+      content: AttributedSubstring,
+      lastListOrdinal: Int? = nil
+    ) {
       self.intent = intent
       self.content = content
+      self.lastListOrdinal = lastListOrdinal
     }
 
     var body: some View {
@@ -51,7 +59,7 @@ extension StructuredText {
       case .header(let level):
         Heading(content, level: level)
       case .orderedList:
-        OrderedList(intent: intent, content: content)
+        OrderedList(intent: intent, content: content, lastOrdinal: lastListOrdinal)
       case .unorderedList:
         UnorderedList(intent: intent, content: content)
       case .codeBlock(let languageHint) where languageHint?.lowercased() == "math":

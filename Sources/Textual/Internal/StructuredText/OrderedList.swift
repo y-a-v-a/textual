@@ -5,10 +5,14 @@ import SwiftUI
 // OrderedList aligns all list item markers to a consistent width for uniform layout. Each marker
 // measures itself and reports its width via preferences. The maximum width is taken and applied
 // to all markers, ensuring alignment even when marker widths vary (e.g., "1." vs "10.").
+//
+// A lazy document cuts a long list into segments. Each segment then also measures the marker of the
+// list's last item, which is not on screen, so that the segments align with each other.
 
 extension StructuredText {
   struct OrderedList: View {
     @Environment(\.listItemSpacing) private var listItemSpacing
+    @Environment(\.orderedListMarker) private var orderedListMarker
     @Environment(\.textEnvironment) private var textEnvironment
 
     @State private var markerWidth: CGFloat?
@@ -16,14 +20,22 @@ extension StructuredText {
     // Cached as self-contained slices, not indices into `content`: the memo hits on content
     // equality even when the backing string changed (a streamed re-parse)
     @State private var blockSlices =
-      Memo<Tuple<AttributedSubstring, PresentationIntent.IntentType?>, [AttributedString.BlockSlice]>()
+      Memo<
+        Tuple<AttributedSubstring, PresentationIntent.IntentType?>, [AttributedString.BlockSlice]
+      >()
 
     private let intent: PresentationIntent.IntentType?
     private let content: AttributedSubstring
+    private let lastOrdinal: Int?
 
-    init(intent: PresentationIntent.IntentType?, content: AttributedSubstring) {
+    init(
+      intent: PresentationIntent.IntentType?,
+      content: AttributedSubstring,
+      lastOrdinal: Int? = nil
+    ) {
       self.intent = intent
       self.content = content
+      self.lastOrdinal = lastOrdinal
     }
 
     var body: some View {
@@ -40,6 +52,17 @@ extension StructuredText {
             content: slice.content,
             markerWidth: markerWidth
           )
+        }
+      }
+      .background {
+        if let lastOrdinal {
+          OrderedListMarkerView(
+            marker: orderedListMarker,
+            indentationLevel: content.runs.first?.presentationIntent?.indentationLevel ?? 0,
+            ordinal: lastOrdinal
+          )
+          .fixedSize()
+          .hidden()
         }
       }
       .onPreferenceChange(MarkerWidthKey.self) { @MainActor in
@@ -86,8 +109,34 @@ extension StructuredText {
     }
 
     private var marker: some View {
+      OrderedListMarkerView(
+        marker: orderedListMarker,
+        indentationLevel: indentationLevel,
+        ordinal: ordinal
+      )
+      .frame(width: markerWidth, alignment: .trailing)
+    }
+
+    private var indentationLevel: Int {
+      content.runs.first?.presentationIntent?.indentationLevel ?? 0
+    }
+
+    private var ordinal: Int {
+      guard case .listItem(let ordinal) = intent?.kind else {
+        return 0
+      }
+      return ordinal
+    }
+  }
+
+  fileprivate struct OrderedListMarkerView: View {
+    let marker: any OrderedListMarker
+    let indentationLevel: Int
+    let ordinal: Int
+
+    var body: some View {
       AnyView(
-        orderedListMarker.resolve(
+        marker.resolve(
           configuration: .init(
             indentationLevel: indentationLevel,
             ordinal: ordinal
@@ -104,18 +153,6 @@ extension StructuredText {
             )
         }
       }
-      .frame(width: markerWidth, alignment: .trailing)
-    }
-
-    private var indentationLevel: Int {
-      content.runs.first?.presentationIntent?.indentationLevel ?? 0
-    }
-
-    private var ordinal: Int {
-      guard case .listItem(let ordinal) = intent?.kind else {
-        return 0
-      }
-      return ordinal
     }
   }
 

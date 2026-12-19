@@ -38,6 +38,8 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     @Environment(\.textSelection) private var textSelection
   #endif
 
+  @Environment(\.lazyBlockID) private var lazyBlockID
+
   // Rebuilt when the content, the text environment (fonts, dynamic type, color scheme), whether
   // run backgrounds are lifted out of the text, or whether the text is selectable changes
   @State private var textBuilder = Memo<
@@ -143,7 +145,8 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     // The marker identifies this fragment to any `Text.Layout` consumer, so it is always applied.
     return text.customAttribute(
       TextFragmentAttribute(
-        blockIntent: isSelectable ? blockIntent(content) { content.blockIntent() } : nil
+        blockIntent: isSelectable ? blockIntent(content) { content.blockIntent() } : nil,
+        lazyBlockID: lazyBlockID
       )
     )
   }
@@ -157,11 +160,13 @@ private typealias InlineFeatures = (
 struct TextFragmentAttribute: TextAttribute {
   /// The presentation intent of the fragment's block, for copying. See `BlockIntent`.
   var blockIntent: PresentationIntent?
+  /// The block of a lazy document that the fragment belongs to. See `LazyBlocks`.
+  var lazyBlockID: String?
 }
 
 extension Text.Layout {
   var isTextFragment: Bool {
-    first?.first?[TextFragmentAttribute.self] != nil
+    textFragmentAttribute != nil
   }
 }
 
@@ -174,5 +179,13 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 extension GeometryProxy {
   fileprivate var textContainerSize: CGSize? {
     bounds(of: .textContainer)?.size
+  }
+}
+
+extension Text.Layout {
+  /// The attribute of the fragment this layout belongs to, if any.
+  var textFragmentAttribute: TextFragmentAttribute? {
+    // An empty line, such as the first one of a code block can be, has no runs
+    lazy.compactMap(\.first).first?[TextFragmentAttribute.self]
   }
 }

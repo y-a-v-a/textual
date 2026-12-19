@@ -31,8 +31,17 @@
     @ObservationIgnored
     var selectionDidChange: (() -> Void)?
 
+    /// Called when positions move to other layouts in a lazy document, with a function that maps a
+    /// range from before the change, for whoever keeps positions besides the selected range.
     @ObservationIgnored
-    private var layoutCollection: any TextLayoutCollection
+    var positionsDidMove: ((_ reconcile: (TextRange) -> TextRange?) -> Void)?
+
+    // Counts the changes of the layouts under a selection. A lazy document builds blocks inside the
+    // selected range, which draw their highlight before the model knows their layouts.
+    private var layoutGeneration = 0
+
+    @ObservationIgnored
+    private(set) var layoutCollection: any TextLayoutCollection
 
     @ObservationIgnored
     private weak var coordinator: TextSelectionCoordinator?
@@ -53,17 +62,27 @@
       // Same text layouts at new positions: keep the current collection — and everything it
       // has lazily materialized — and only take over the new origins
       if self.layoutCollection.adoptOrigins(from: layoutCollection) {
+        selectionGeometryDidChange()
         return
       }
 
       let oldLayoutCollection = self.layoutCollection
+      layoutCollection.takeOver(from: oldLayoutCollection)
       self.layoutCollection = layoutCollection
+
+      if layoutCollection is LazyTextLayoutCollection {
+        positionsDidMove? { layoutCollection.reconcileRange($0, from: oldLayoutCollection) }
+      }
 
       guard
         let selectedRange,
         layoutCollection.needsPositionReconciliation(with: oldLayoutCollection)
       else {
         return
+      }
+
+      if layoutCollection is LazyTextLayoutCollection {
+        layoutGeneration += 1
       }
 
       // Try to reconcile the selected text range. Only write when it actually
@@ -77,7 +96,17 @@
       )
       if reconciled != self.selectedRange {
         self.selectedRange = reconciled
+      } else {
+        selectionGeometryDidChange()
       }
+    }
+
+    // Scrolling a lazy document changes which part of a selection has rectangles. UIKit only asks
+    // for them again when it hears that the selection changed.
+    private func selectionGeometryDidChange() {
+      guard selectedRange != nil, layoutCollection is LazyTextLayoutCollection else { return }
+      selectionWillChange?()
+      selectionDidChange?()
     }
 
     func setCoordinator(_ coordinator: TextSelectionCoordinator?) {
@@ -100,7 +129,7 @@
 
   extension TextSelectionModel {
     var hasText: Bool {
-      layoutCollection.stringLength > 0
+      layoutCollection.layouts.contains { $0.attributedString.length > 0 }
     }
 
     var startPosition: TextPosition {
@@ -151,7 +180,8 @@
     }
 
     func selectionRects(for range: TextRange, layout: Text.Layout) -> [TextSelectionRect] {
-      layoutCollection.selectionRects(for: range, layout: layout)
+      _ = layoutGeneration
+      return layoutCollection.selectionRects(for: range, layout: layout)
     }
 
     func closestPosition(to point: CGPoint) -> TextPosition? {

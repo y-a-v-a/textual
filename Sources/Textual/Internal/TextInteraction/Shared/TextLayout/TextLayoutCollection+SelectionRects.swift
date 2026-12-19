@@ -47,6 +47,9 @@
       }
 
       for indexPath in self.indexPathsForRunSlices(in: range) {
+        // A block of a lazy document that isn't on screen
+        guard !layouts[indexPath.layout].bounds.isNull else { continue }
+
         if currentLayout != indexPath.layout {
           flushRects()
           currentLayout = indexPath.layout
@@ -70,8 +73,8 @@
         return []
       }
 
-      selectionRects[0].containsStart = true
-      selectionRects[selectionRects.count - 1].containsEnd = true
+      selectionRects[0].containsStart = !layouts[start.layout].bounds.isNull
+      selectionRects[selectionRects.count - 1].containsEnd = !layouts[end.layout].bounds.isNull
 
       return selectionRects
     }

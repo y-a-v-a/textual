@@ -16,7 +16,7 @@
         .map(\.attributedString)
         .removingIdenticalDuplicates()
 
-      let blockIntent = first?.first?[TextFragmentAttribute.self]?.blockIntent
+      let blockIntent = textFragmentAttribute?.blockIntent
 
       // SwiftUI resolves inline formatting and replaces attachments during layout.
       let attributedStrings = layoutAttributedStrings.map { input in

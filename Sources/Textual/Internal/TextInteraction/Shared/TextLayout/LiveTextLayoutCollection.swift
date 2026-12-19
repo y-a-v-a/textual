@@ -87,7 +87,7 @@
   /// Wraps `Text.Layout` — which is `Equatable` but not `Hashable` — for use as a dictionary
   /// key. The hash combines values derived from the lines, so equal layouts hash equally and
   /// collisions fall back to the equality check.
-  private struct LayoutHashKey: Hashable {
+  struct LayoutHashKey: Hashable {
     let layout: Text.Layout
 
     init(_ layout: Text.Layout) {
