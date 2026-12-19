@@ -149,8 +149,20 @@ first screenful. Only the visible blocks are built, and every text is measured o
 How far is 7 times? Textual alone opened the 12 KB document in 307 ms and now takes 56 ms, where 7 times
 would be 44 ms. The same first screen written by hand in SwiftUI, without Textual, takes 27 ms. What
 depends on the length of the document, mostly parsing, adds 4.5 ms. That leaves 12 ms for everything else
-that Textual does, which takes about twice that. The README is further away: parsing it and drawing its
-first screenful as a single plain `Text` took 27 ms, where 7 times would be 33 ms.
+that Textual does, which takes about twice that.
+
+The README can't get there with SwiftUI views and this parser. Parsing a document the same way and showing
+each block as a bare view, without styles, selection, highlighting or collapsing margins, in milliseconds:
+
+| Document | Before | 7 times | Now | Parser and bare views | Of which parsing |
+| --- | --- | --- | --- | --- | --- |
+| generated, 12 KB | 309 | 44 | 58 | 36 | 11 |
+| this repository's README, 21 KB | 233 | 33 | 72 | **40** | 22 |
+| this file, 28 KB | 369 | 53 | 66 | 46 | 23 |
+
+Parsing takes 3, 7 and 8 ms at full clock speed, and more when it is the first thing after a pause. Checking
+for math while the document is parsed, instead of before it, made the parser's work overlap but opened the
+README only 3 ms faster, less than the times vary, and the other two no faster. It isn't in the repository.
 
 There is no single thing left to fix. The time goes to creating and updating many small views. One more
 block of each kind on the first screen, in million instructions:
