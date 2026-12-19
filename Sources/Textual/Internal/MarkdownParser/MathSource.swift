@@ -15,8 +15,8 @@ import Foundation
 // classifies the source and the rewrite skips anything it does not recognize as plain text. An
 // expression left alone that way is still replaced after parsing, as if it were never protected.
 //
-// Documents without a candidate expression never get that first parse. Source positions that a
-// caller asks for describe the rewritten source.
+// Only the sections of a document (see SectionedMarkdown) with a candidate expression get that first
+// parse. Source positions that a caller asks for describe the rewritten source.
 
 enum MathSource {
   /// Whether the source can contain a math expression at all.
@@ -25,14 +25,18 @@ enum MathSource {
   }
 
   /// Returns `source` with its math expressions rewritten to survive Markdown parsing.
+  ///
+  /// When `inSections` is `false`, a candidate expression makes it classify the whole source, which
+  /// has the same result.
   static func protect(
     in source: String,
-    options: AttributedString.MarkdownParsingOptions
+    options: AttributedString.MarkdownParsingOptions,
+    inSections: Bool = true
   ) throws -> String {
     let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isLineBreak)
     let patterns: [PatternTokenizer.Pattern] = [.mathBlock, .mathInline]
 
-    var classification: SourceClassification?
+    var classifier: SourceClassifier?
     var output = ""
     var copiedUpTo = source.startIndex
 
@@ -50,10 +54,11 @@ enum MathSource {
         }
 
         // Parsed only once something looks like math
-        let parsed = try classification ?? SourceClassification(source, lines, options)
-        classification = parsed
+        let currentClassifier =
+          classifier ?? SourceClassifier(source, lines, options, inSections: inSections)
+        classifier = currentClassifier
 
-        guard parsed.isProtectable(match.range, in: source) else {
+        guard try currentClassifier.isProtectable(match.range) else {
           cursor = afterDollar
           continue
         }
@@ -171,6 +176,71 @@ enum MathSource {
   private static let asciiPunctuation = Set(##"!"#$%&'()*+,-./:;<=>?@[\]^_`{|}~"##)
 }
 
+/// Classifies the sections of a source as they are needed.
+private final class SourceClassifier {
+  private let source: String
+  private let options: AttributedString.MarkdownParsingOptions
+  /// The UTF-8 offsets where a section starts, and the end of the source.
+  private let boundaries: [Int]
+  private var classifications: [Range<Int>: SourceClassification] = [:]
+
+  init(
+    _ source: String,
+    _ lines: [Substring],
+    _ options: AttributedString.MarkdownParsingOptions,
+    inSections: Bool
+  ) {
+    // Only the full syntax has headings, which is where sections start
+    let offsets =
+      inSections && options.interpretedSyntax == .full && !Self.mayMisplaceParagraph(lines)
+      ? SectionedMarkdown.splitOffsets(in: source) : nil
+
+    self.source = source
+    self.options = options
+    self.boundaries = [0] + (offsets ?? []) + [source.utf8.count]
+  }
+
+  /// Whether a table may follow a paragraph without a blank line in between.
+  ///
+  /// Markdown reports the position of such a paragraph as if it were at the start of what it parses,
+  /// so the result would depend on where the sections are.
+  private static func mayMisplaceParagraph(_ lines: [Substring]) -> Bool {
+    lines.indices.dropFirst(2).contains { index in
+      let delimiters = lines[index].utf8
+      return delimiters.contains(UInt8(ascii: "-"))
+        && delimiters.contains { $0 == UInt8(ascii: "|") || $0 == UInt8(ascii: ":") }
+        && delimiters.allSatisfy { "|-: \t>*+.)0123456789".utf8.contains($0) }
+        && !lines[index - 2].allSatisfy { $0 == ">" || $0.isWhitespace }
+    }
+  }
+
+  func isProtectable(_ range: Range<String.Index>) throws -> Bool {
+    let lower = source.utf8.distance(from: source.startIndex, to: range.lowerBound)
+    let upper = source.utf8.distance(from: source.startIndex, to: range.upperBound)
+
+    var section = 0..<source.utf8.count
+    if let next = boundaries.firstIndex(where: { $0 > lower }), boundaries[next] >= upper {
+      section = boundaries[next - 1]..<boundaries[next]
+    }
+
+    return try classification(of: section).isProtectable(
+      (lower - section.lowerBound)..<(upper - section.lowerBound),
+      spansLines: source[range].contains(where: \.isLineBreak)
+    )
+  }
+
+  private func classification(of section: Range<Int>) throws -> SourceClassification {
+    if let classification = classifications[section] {
+      return classification
+    }
+    let start = source.utf8.index(source.startIndex, offsetBy: section.lowerBound)
+    let end = source.utf8.index(start, offsetBy: section.count)
+    let classification = try SourceClassification(String(source[start..<end]), options)
+    classifications[section] = classification
+    return classification
+  }
+}
+
 /// What a first parse found at each place in the source.
 private struct SourceClassification {
   private enum Kind {
@@ -207,9 +277,9 @@ private struct SourceClassification {
 
   init(
     _ source: String,
-    _ lines: [Substring],
     _ options: AttributedString.MarkdownParsingOptions
   ) throws {
+    let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isLineBreak)
     var options = options
     options.appliesSourcePositionAttributes = true
 
@@ -243,7 +313,7 @@ private struct SourceClassification {
       // position shows that the columns of its line are off (see `isProtectable`).
       if kind == .code, position.startLine == position.endLine,
         upper > bytes.count
-          || !bytes[lower..<upper].elementsEqual(String(parsed[run.range].characters).utf8)
+          || !bytes[lower..<upper].elementsEqual(String(parsed[run.range].characters[...]).utf8)
       {
         misplacedLines.insert(line)
       }
@@ -263,10 +333,8 @@ private struct SourceClassification {
   ///
   /// Markdown reports columns on a lazy continuation line as if the container's markers were
   /// there, so the end of an expression that spans lines can't be located this way.
-  func isProtectable(_ range: Range<String.Index>, in source: String) -> Bool {
-    let lower = source.utf8.distance(from: source.startIndex, to: range.lowerBound)
-    let upper = source.utf8.distance(from: source.startIndex, to: range.upperBound)
-
+  func isProtectable(_ range: Range<Int>, spansLines: Bool) -> Bool {
+    let (lower, upper) = (range.lowerBound, range.upperBound)
     var index = firstEntry(endingAfter: lower)
 
     guard index < entries.count,
@@ -290,7 +358,7 @@ private struct SourceClassification {
     if last.range.contains(upper - 1) {
       return last.kind == .plain
     }
-    return source[range].contains(where: \.isLineBreak)
+    return spansLines
   }
 
   private func firstEntry(endingAfter offset: Int) -> Int {

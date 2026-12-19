@@ -41,7 +41,7 @@ extension AttributedStringMarkdownParser {
 
     func expand(_ attributedString: AttributedString) throws -> AttributedString {
       guard !syntaxExtensions.isEmpty,
-        tokenizer.mayMatch(String(attributedString.characters))
+        tokenizer.mayMatch(String(attributedString.characters[...]))
       else {
         return attributedString
       }

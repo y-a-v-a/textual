@@ -146,4 +146,41 @@ struct MathSourceTests {
     #expect(parsed.runs.allSatisfy { $0.markdownSourcePosition == nil })
     #expect(parsed.runs.contains { parsed[$0.range].textual.escapedTaskListMarker == true })
   }
+
+  // MARK: - Sections
+
+  // Only the sections with a candidate expression are classified, which must not change the result
+  @Test func protectsTheSameInSections() throws {
+    let fragments = [
+      #"Text $a\,b$ and $c_1 * d_2$."#, "`$code$` then $x*y*z$", "    $indented$", "$$", "$",
+      "$$\na_1 \\\\\nb_2\n$$", "# Title $h_1$", "## Other", "- item $i*j$", "  $k*l$", "> $$",
+      "> q_1 $$ $m*n$", "```", "~~~", "| a | $b*c$ |\n| - | - |\n| $d|e$ | `$f$` |",
+      "costs $5 and $10",
+      "<b>$g*h$</b>", "<div>$g*h$", "[link $u*v$](https://example.com/$w$)", "[ref]: /url",
+      "[$r$][ref]",
+      "é 日本 $o*p$", "a | b\n-|-", "| a |\n|:-:|", "`unclosed $s*t$", "**bold $a*b$", "\\$escaped$",
+      "1. $n_1$\n   $n_2$", "***",
+    ]
+    var state: UInt64 = 0x5EC7_1045_0000_0001
+    func random(_ limit: Int) -> Int {
+      state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+      return Int(state >> 32) % limit
+    }
+    let count = Int(ProcessInfo.processInfo.environment["TEXTUAL_FUZZ_COUNT"] ?? "400") ?? 400
+    var changed = 0
+
+    for _ in 0..<count {
+      var source = ""
+      for _ in 0..<(random(12) + 1) {
+        source += fragments[random(fragments.count)]
+        source += ["\n", "\n\n", "\n\n", "\r\n", "\r", " "][random(6)]
+        if random(3) == 0 { source += "# Heading\n" }
+      }
+      let whole = try MathSource.protect(in: source, options: .init(), inSections: false)
+      let sections = try MathSource.protect(in: source, options: .init())
+      #expect(sections.utf8.elementsEqual(whole.utf8), "\(source.debugDescription)")
+      if whole != source { changed += 1 }
+    }
+    #expect(changed > count / 4)
+  }
 }

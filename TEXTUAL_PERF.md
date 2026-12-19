@@ -87,6 +87,9 @@ the way to a large improvement was to not build what isn't on screen (§1.4). Th
   Documents with something that can reach past a heading (link reference definitions, HTML blocks,
   nested code fences) are parsed whole, as before. The result equals Foundation's for 100,000 random
   documents and edits (`TEXTUAL_FUZZ_COUNT=50000 swift test --filter SectionedMarkdown`).
+- **Math classified per section**, in both modes. Something that looks like math, such as a `$` in two
+  places of a shell command, made the parser read the whole document an extra time to find out whether
+  it is code. Now only the sections that contain it are read again.
 - **Cheaper fragments**, in both modes. Fragments without attachments or effects skip the modifiers for
   those, and have a highlight view only while something is selected. Selectable text has no tap gesture
   for links, because the selection view already opens them. An `NSCache` per fragment and several
@@ -103,11 +106,11 @@ Before is `1b54b88`.
 
 | Document | Open | Reload after an edit | Search | Scroll, per frame |
 | --- | --- | --- | --- | --- |
-| generated, 12 KB | 364 → 75 (4.9×) | 106 → 26 (4.2×) | 187 → 38 (4.9×) | |
-| generated, 47 KB | 1388 → 85 (**16×**) | 356 → 44 (**8.2×**) | 736 → 52 (**14×**) | 74 → 9.7 (**7.6×**) |
-| generated, 188 KB | 6611 → 150 (**44×**) | 1491 → 91 (**16×**) | 3216 → 89 (**36×**) | 328 → 9.9 (**33×**) |
-| this repository's README, 21 KB | 260 → 87 (3.0×) | 87 → 46 (1.9×) | 141 → 50 (2.8×) | |
-| this file, 28 KB | 434 → 74 (5.8×) | 107 → 38 (2.8×) | 245 → 42 (5.9×) | |
+| generated, 12 KB | 376 → 73 (5.2×) | 103 → 22 (4.6×) | 206 → 37 (5.6×) | |
+| generated, 47 KB | 1473 → 87 (**17×**) | 380 → 40 (**9.4×**) | 805 → 52 (**15×**) | 83 → 11 (**7.8×**) |
+| generated, 188 KB | 7161 → 151 (**48×**) | 1715 → 94 (**18×**) | 3608 → 79 (**46×**) | 367 → 11 (**33×**) |
+| this repository's README, 21 KB | 267 → 79 (3.4×) | 94 → 47 (2.0×) | 155 → 48 (3.2×) | |
+| this file, 28 KB | 439 → 72 (6.1×) | 99 → 28 (3.6×) | 247 → 42 (5.9×) | |
 
 Scrolling reached the end of the shorter documents too soon to measure it.
 
@@ -116,15 +119,16 @@ of instructions until the app is idle again hardly varies. In millions:
 
 | Document | Open | Reload after an edit | Search |
 | --- | --- | --- | --- |
-| generated, 12 KB | 3388 → 391 (**8.7×**) | 786 → 143 (5.5×) | 2892 → 278 (**10×**) |
-| generated, 47 KB | 13820 → 812 (**17×**) | 3103 → 286 (**11×**) | 7804 → 375 (**21×**) |
-| generated, 188 KB | 64560 → 2523 (**26×**) | 13118 → 957 (**14×**) | 36440 → 753 (**48×**) |
-| this repository's README, 21 KB | 2565 → 671 (3.8×) | 809 → 356 (2.3×) | 1761 → 323 (5.5×) |
-| this file, 28 KB | 4690 → 621 (**7.5×**) | 1031 → 268 (3.8×) | 2750 → 250 (**11×**) |
+| generated, 12 KB | 3388 → 393 (**8.6×**) | 786 → 143 (5.5×) | 2925 → 279 (**10×**) |
+| generated, 47 KB | 13804 → 814 (**17×**) | 3107 → 285 (**11×**) | 7827 → 366 (**21×**) |
+| generated, 188 KB | 63561 → 2524 (**25×**) | 13195 → 958 (**14×**) | 37290 → 755 (**49×**) |
+| this repository's README, 21 KB | 2562 → 615 (4.2×) | 810 → 300 (2.7×) | 1770 → 322 (5.5×) |
+| this file, 28 KB | 4882 → 554 (**8.8×**) | 1078 → 186 (5.8×) | 2859 → 255 (**11×**) |
 
 With the lazy mode, the time depends on what is on screen rather than on the length of the document.
-A short document gains less because much of it is on screen, and this README can't become 7 times
-faster: showing its lines as plain SwiftUI `Text` takes 36–63 ms, where Textual took 205–228 ms.
+A short document gains less because much of it is on screen. What remains is mostly the views of the
+first screenful, where every text is already measured only once per width. For this README, SwiftUI
+needs 22 ms to show its first screenful as plain `Text` in a lazy stack, and 13 ms for an empty window.
 
 Twain needs more than the one line that turns the mode on. Its search scrolled to a fraction of the
 document's height, which is now an estimate: 16,600 instead of 11,000 points for this README right
