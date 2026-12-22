@@ -38,23 +38,9 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     @Environment(\.textSelection) private var textSelection
   #endif
 
-  // Rebuilt when the content, the text environment (fonts, dynamic type, color scheme), whether
-  // run backgrounds are lifted out of the text, or whether the text is selectable changes
-  @State private var textBuilder = Memo<
-    Tuple<Content, TextEnvironmentValues, Bool, Bool>, TextBuilder
-  >()
+  @Environment(\.lazyBlockID) private var lazyBlockID
 
-  // The container size last reported to a builder. A new builder starts from it, because the
-  // container may not change size again to report it, such as when only the color scheme changes.
-  @State private var containerSize = Box<CGSize?>(nil)
-
-  // All three features are needed on every body pass to decide which fragment-level overlays
-  // and renderers to install. They are resolved in a single scan over the runs, memoized so
-  // the scan happens per content change rather than per body evaluation.
-  @State private var inlineFeatures = Memo<Content, InlineFeatures>()
-
-  // Only resolved for selectable text, where copying needs it
-  @State private var blockIntent = Memo<Content, PresentationIntent?>()
+  @State private var cache = Cache()
 
   private let content: Content
 
@@ -63,42 +49,53 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
   }
 
   var body: some View {
-    let (attachments, hasLinks, hasTextRunEffects, hasBackgroundColors) = inlineFeatures(
+    let (attachments, hasLinks, hasTextRunEffects, hasBackgroundColors) = cache.inlineFeatures(
       content
     ) {
       content.inlineFeatures()
     }
     let liftsBackgroundColors = hasBackgroundColors && paintsSelectionBehindText
-    let builder = textBuilder(
+    let builder = cache.textBuilder(
       Tuple(content, textEnvironment, liftsBackgroundColors, isSelectable)
     ) {
       TextBuilder(
         content,
-        containerSize: containerSize.wrappedValue,
+        containerSize: cache.containerSize,
         liftsBackgroundColors: liftsBackgroundColors,
         keepsInlineIntents: isSelectable,
         environment: textEnvironment
       )
     }
 
-    Group {
-      // Observing the container size only matters for attachments, whose placeholder sizes are
-      // recomputed as the container resizes. Installing the observer on every fragment adds a
-      // geometry node per block, which is the dominant cost in a large document.
-      if attachments.isEmpty {
-        textView(builder, hasTextRunEffects: hasTextRunEffects)
+    // Most fragments are just text. They get as few views as possible, because building views is
+    // most of the cost of showing a document.
+    if attachments.isEmpty, !hasTextRunEffects, isSelectable || !hasLinks {
+      if isSelectable {
+        text(builder)
+          .modifier(TextSelectionBackground(drawsTextBackgrounds: liftsBackgroundColors))
       } else {
-        textView(builder, hasTextRunEffects: hasTextRunEffects)
-          .onGeometryChange(for: CGSize?.self, of: \.textContainerSize) { size in
-            guard let size else { return }
-            containerSize.wrappedValue = size
-            builder.sizeChanged(size, environment: textEnvironment)
-          }
+        text(builder)
       }
+    } else {
+      Group {
+        // Observing the container size only matters for attachments, whose placeholder sizes are
+        // recomputed as the container resizes
+        if attachments.isEmpty {
+          textView(builder, hasTextRunEffects: hasTextRunEffects)
+        } else {
+          textView(builder, hasTextRunEffects: hasTextRunEffects)
+            .onGeometryChange(for: CGSize?.self, of: \.textContainerSize) { size in
+              guard let size else { return }
+              cache.containerSize = size
+              builder.sizeChanged(size, environment: textEnvironment)
+            }
+        }
+      }
+      .modifier(TextSelectionBackground(drawsTextBackgrounds: liftsBackgroundColors))
+      .modifier(AttachmentOverlay(attachments: attachments))
+      // Selectable text opens its links itself
+      .modifier(TextLinkInteraction(hasLinks: hasLinks && !isSelectable))
     }
-    .modifier(TextSelectionBackground(drawsTextBackgrounds: liftsBackgroundColors))
-    .modifier(AttachmentOverlay(attachments: attachments))
-    .modifier(TextLinkInteraction(hasLinks: hasLinks))
   }
 
   private var isSelectable: Bool {
@@ -143,9 +140,32 @@ struct TextFragment<Content: AttributedStringProtocol>: View {
     // The marker identifies this fragment to any `Text.Layout` consumer, so it is always applied.
     return text.customAttribute(
       TextFragmentAttribute(
-        blockIntent: isSelectable ? blockIntent(content) { content.blockIntent() } : nil
+        blockIntent: isSelectable ? cache.blockIntent(content) { content.blockIntent() } : nil,
+        lazyBlockID: lazyBlockID
       )
     )
+  }
+}
+
+extension TextFragment {
+  // What a fragment derives from its content. One object rather than a state for each, because
+  // every state adds to the cost of a fragment.
+  fileprivate final class Cache {
+    // Rebuilt when the content, the text environment (fonts, dynamic type, color scheme), whether
+    // run backgrounds are lifted out of the text, or whether the text is selectable changes
+    let textBuilder = Memo<Tuple<Content, TextEnvironmentValues, Bool, Bool>, TextBuilder>()
+
+    // The container size last reported to a builder. A new builder starts from it, because the
+    // container may not change size again to report it, such as when only the color scheme changes.
+    var containerSize: CGSize?
+
+    // All of these are needed on every body pass to decide which fragment-level overlays and
+    // renderers to install. They are resolved in a single scan over the runs, memoized so the scan
+    // happens per content change rather than per body evaluation.
+    let inlineFeatures = Memo<Content, InlineFeatures>()
+
+    // Only resolved for selectable text, where copying needs it
+    let blockIntent = Memo<Content, PresentationIntent?>()
   }
 }
 
@@ -157,11 +177,13 @@ private typealias InlineFeatures = (
 struct TextFragmentAttribute: TextAttribute {
   /// The presentation intent of the fragment's block, for copying. See `BlockIntent`.
   var blockIntent: PresentationIntent?
+  /// The block of a lazy document that the fragment belongs to. See `LazyBlocks`.
+  var lazyBlockID: String?
 }
 
 extension Text.Layout {
   var isTextFragment: Bool {
-    first?.first?[TextFragmentAttribute.self] != nil
+    textFragmentAttribute != nil
   }
 }
 
@@ -174,5 +196,13 @@ extension CoordinateSpaceProtocol where Self == NamedCoordinateSpace {
 extension GeometryProxy {
   fileprivate var textContainerSize: CGSize? {
     bounds(of: .textContainer)?.size
+  }
+}
+
+extension Text.Layout {
+  /// The attribute of the fragment this layout belongs to, if any.
+  var textFragmentAttribute: TextFragmentAttribute? {
+    // An empty line, such as the first one of a code block can be, has no runs
+    lazy.compactMap(\.first).first?[TextFragmentAttribute.self]
   }
 }

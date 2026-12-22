@@ -16,14 +16,24 @@ struct TextSelectionInteraction: ViewModifier {
     @Environment(\.textSelection) private var textSelection
     @Environment(TextSelectionCoordinator.self) private var coordinator: TextSelectionCoordinator?
 
+    @Environment(\.overflowMode) private var overflowMode
+    @Environment(\.tableStyle) private var tableStyle
+    @Environment(\.lazyBlockID) private var lazyBlockID
+
     @State private var model = TextSelectionModel()
   #endif
+
+  /// The blocks of the document when it is lazy.
+  var lazyBlocks: LazyBlocks?
 
   func body(content: Content) -> some View {
     #if TEXTUAL_ENABLE_TEXT_SELECTION
       if textSelection.allowsSelection {
+        let _ = model.publishesLayoutsOnDemand = isOnDemand
         content
-          .overlayTextLayoutCollection { layoutCollection in
+          .overlayTextLayoutCollection(
+            lazyBlocks: lazyBlocks, selectableKinds: selectableKinds, onDemand: isOnDemand
+          ) { layoutCollection in
             // Deliver the layout collection to the selection model through a
             // representable's update path rather than `onChange`. For short content
             // (a fragment whose text fits without scrolling) all of the progressive
@@ -52,6 +62,31 @@ struct TextSelectionInteraction: ViewModifier {
       content
     #endif
   }
+
+  #if TEXTUAL_ENABLE_TEXT_SELECTION
+    // Only what is on screen has to catch up in a lazy document. In others, that would be every
+    // block at once.
+    private var isOnDemand: Bool {
+      #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+        TextSelectionModel.supportsLayoutsOnDemand && (lazyBlocks != nil || lazyBlockID != nil)
+      #else
+        false
+      #endif
+    }
+
+    // Content that scrolls horizontally has a selection of its own. The built-in code block styles
+    // and the overflow table style scroll. The layout collection finds out about other styles when
+    // one is on screen.
+    private var selectableKinds: Set<LazyBlockFragment.Kind> {
+      if overflowMode == .wrap {
+        [.text, .code, .table]
+      } else if tableStyle is StructuredText.OverflowTableStyle {
+        [.text]
+      } else {
+        [.text, .table]
+      }
+    }
+  #endif
 }
 
 #if TEXTUAL_ENABLE_TEXT_SELECTION

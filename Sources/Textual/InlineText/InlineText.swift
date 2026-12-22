@@ -95,8 +95,8 @@ import SwiftUI
 ///   .textual.inlineStyle(style)
 /// ```
 public struct InlineText: View {
-  @State private var attributedString: AttributedString?
-  @State private var parsedMarkup = Memo<String, AttributedString>()
+  @State private var latestMarkup: ParsedMarkup?
+  @State private var parsedMarkup = Memo<String, ParsedMarkup>()
   @State private var parseThrottle = Throttle()
 
   private let markup: String
@@ -114,8 +114,8 @@ public struct InlineText: View {
 
   public var body: some View {
     // Parsed in `body` until the first change is; see the note in StructuredText.body
-    WithAttachments(attributedString ?? parse(markup)) {
-      WithInlineStyle($0) {
+    WithAttachments(latestMarkup ?? parse(markup)) {
+      WithInlineStyle($0.attributedString) {
         TextFragment($0)
           .modifier(TextSelectionInteraction())
       }
@@ -124,14 +124,14 @@ public struct InlineText: View {
     .onChange(of: markup) { _, value in
       // Coalesce bursts of changes; see the note in StructuredText.markupDidChange
       parseThrottle.schedule {
-        self.attributedString = parse(value)
+        self.latestMarkup = parse(value)
       }
     }
   }
 
-  private func parse(_ markup: String) -> AttributedString {
+  private func parse(_ markup: String) -> ParsedMarkup {
     parsedMarkup(markup) {
-      (try? parser.attributedString(for: markup)) ?? .init()
+      ParsedMarkup((try? parser.attributedString(for: markup)) ?? .init())
     }
   }
 }

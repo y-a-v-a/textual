@@ -11,12 +11,22 @@ import Foundation
 //
 // This tokenizer is intentionally conservative: patterns are opt-in and processing is linear. If
 // no patterns are provided, the input is returned as a single `.text` token.
+//
+// Matching a regex is expensive compared to looking for a character, and most text has no match.
+// Every pattern names the character its matches start with, and only those positions are tried.
 
 struct PatternTokenizer {
   private let patterns: [Pattern]
+  private let firstBytes: Set<UInt8>
 
   init(patterns: [Pattern]) {
     self.patterns = patterns
+    self.firstBytes = Set(patterns.compactMap(\.firstCharacter.asciiValue))
+  }
+
+  /// Whether the text contains a character that a match can start with.
+  func mayMatch(_ input: String) -> Bool {
+    firstBytes.contains { input.utf8.firstOffset(of: $0) != nil }
   }
 
   func tokenize(_ input: String) throws -> [Token] {
@@ -25,68 +35,87 @@ struct PatternTokenizer {
     }
 
     var tokens: [Token] = []
-    var currentIndex = input.startIndex
+    var textStart = input.startIndex
+    var searchStart = input.startIndex
 
-    while currentIndex < input.endIndex {
-      var matchFound = false
+    while let candidate = input[searchStart...].firstIndex(where: startsMatch) {
+      guard let (pattern, match) = try firstMatch(at: input[candidate...]) else {
+        searchStart = input.index(after: candidate)
+        continue
+      }
 
-      // Try each pattern at the current position
-      for pattern in patterns {
-        guard let match = try pattern.regex.prefixMatch(in: input[currentIndex...]) else {
-          continue
-        }
+      // Add any text before the match
+      if textStart < candidate {
+        tokens.append(.init(type: .text, content: String(input[textStart..<candidate])))
+      }
 
-        // Add any text before the match
-        if currentIndex < match.range.lowerBound {
-          let markup = String(input[currentIndex..<match.range.lowerBound])
-          tokens.append(.init(type: .text, content: markup))
-        }
-
-        tokens.append(
-          .init(
-            type: pattern.tokenType,
-            content: String(match.0),
-            capturedContent: String(match.1)
-          )
+      tokens.append(
+        .init(
+          type: pattern.tokenType,
+          content: String(match.0),
+          capturedContent: String(match.1)
         )
+      )
 
-        currentIndex = match.range.upperBound
-        matchFound = true
-        break
-      }
+      textStart = match.range.upperBound
+      searchStart = textStart
+    }
 
-      if !matchFound {
-        // Append or create text
-        let nextIndex = input.index(after: currentIndex)
-        let content = String(input[currentIndex])
-
-        if let last = tokens.indices.last, tokens[last].type == .text {
-          tokens[last].content += content
-        } else {
-          tokens.append(.init(type: .text, content: content))
-        }
-        currentIndex = nextIndex
-      }
+    if textStart < input.endIndex {
+      tokens.append(.init(type: .text, content: String(input[textStart...])))
     }
 
     return tokens
+  }
+
+  private func startsMatch(_ character: Character) -> Bool {
+    patterns.contains { $0.firstCharacter == character }
+  }
+
+  private func firstMatch(
+    at input: Substring
+  ) throws -> (pattern: Pattern, match: Regex<(Substring, Substring)>.Match)? {
+    for pattern in patterns where pattern.firstCharacter == input.first {
+      if let match = try pattern.regex.prefixMatch(in: input) {
+        return (pattern, match)
+      }
+    }
+    return nil
+  }
+}
+
+extension String.UTF8View {
+  /// The offset of the first `byte` at or after `start`.
+  ///
+  /// Documents are searched for a few characters that most of them don't have, which is many times
+  /// faster this way than by looking at one element after another.
+  func firstOffset(of byte: UInt8, from start: Int = 0) -> Int? {
+    let offset = withContiguousStorageIfAvailable { bytes -> Int? in
+      guard start < bytes.count, let base = bytes.baseAddress else { return nil }
+      return memchr(base + start, Int32(byte), bytes.count - start).map {
+        UnsafeRawPointer($0) - UnsafeRawPointer(base)
+      }
+    }
+    return offset ?? Array(self).dropFirst(start).firstIndex(of: byte)
   }
 }
 
 extension PatternTokenizer {
   struct Pattern {
     let regex: Regex<(Substring, Substring)>
+    /// The ASCII character that every match starts with.
+    let firstCharacter: Character
     let tokenType: TokenType
   }
 }
 
 extension PatternTokenizer.Pattern {
   static var emoji: Self {
-    .init(regex: /:([a-zA-Z0-9_+-]+):/, tokenType: .emoji)
+    .init(regex: /:([a-zA-Z0-9_+-]+):/, firstCharacter: ":", tokenType: .emoji)
   }
 
   static var mathBlock: Self {
-    .init(regex: /(?s)\$\$(.+?)\$\$/, tokenType: .mathBlock)
+    .init(regex: /(?s)\$\$(.+?)\$\$/, firstCharacter: "$", tokenType: .mathBlock)
   }
 
   // Pandoc's `tex_math_dollars` rules, so prose like "costs $5 and $10" stays text: the
@@ -95,6 +124,7 @@ extension PatternTokenizer.Pattern {
   static var mathInline: Self {
     .init(
       regex: /\$(?![\s$])((?:\\\$|[^$\n])*?(?:\\\$|[^\s$\\]))\$(?!\d)/,
+      firstCharacter: "$",
       tokenType: .mathInline
     )
   }

@@ -18,6 +18,9 @@
         selectionWillChange?()
       }
       didSet {
+        if hasSelection != (selectedRange != nil) {
+          hasSelection.toggle()
+        }
         if selectedRange != nil {
           coordinator?.modelDidSelectText(self)
         }
@@ -25,14 +28,76 @@
       }
     }
 
+    /// Whether `selectedRange` is set, for views that don't need to know about every change of it.
+    private(set) var hasSelection = false
+
     @ObservationIgnored
     var selectionWillChange: (() -> Void)?
 
     @ObservationIgnored
     var selectionDidChange: (() -> Void)?
 
+    /// Called when positions move to other layouts in a lazy document, with a function that maps a
+    /// range from before the change, for whoever keeps positions besides the selected range.
     @ObservationIgnored
-    private var layoutCollection: any TextLayoutCollection
+    var positionsDidMove: ((_ reconcile: (TextRange) -> TextRange?) -> Void)?
+
+    // Counts the changes of the layouts under a selection. A lazy document builds blocks inside the
+    // selected range, which draw their highlight before the model knows their layouts.
+    private var layoutGeneration = 0
+
+    /// The layouts of the text. With `publishesLayoutsOnDemand`, the first use asks for them.
+    var layoutCollection: any TextLayoutCollection {
+      if !publishesLayouts {
+        areLayoutsRequested = true
+        updateLayouts?()
+      }
+      return currentLayoutCollection
+    }
+
+    @ObservationIgnored
+    private var currentLayoutCollection: any TextLayoutCollection
+
+    /// Whether the text only publishes its layouts once they are needed, which is when someone points
+    /// at the text or selects some of it. Publishing them costs more than drawing the text.
+    @ObservationIgnored
+    var publishesLayoutsOnDemand = false
+
+    /// Whether layouts that are asked for later reach the model.
+    ///
+    /// In macOS 15 they don't, until something else updates the document.
+    static var supportsLayoutsOnDemand: Bool {
+      if #available(macOS 26, *) { true } else { false }
+    }
+
+    private var areLayoutsRequested = false
+
+    var publishesLayouts: Bool {
+      !publishesLayoutsOnDemand || areLayoutsRequested
+    }
+
+    @ObservationIgnored
+    private var layoutRequest: Task<Void, Never>?
+
+    /// Asks for the layouts in a moment, for uses that can wait, and calls `completion` after that.
+    ///
+    /// All text on screen publishes its layouts at once, which takes longer than a frame. That would
+    /// show when it happens in the middle of a movement.
+    @MainActor
+    func requestLayouts(after delay: Duration, completion: @escaping @MainActor () -> Void) {
+      guard !publishesLayouts, layoutRequest == nil else { return }
+      layoutRequest = Task { @MainActor [weak self] in
+        try? await Task.sleep(for: delay)
+        guard let self else { return }
+        layoutRequest = nil
+        _ = layoutCollection
+        completion()
+      }
+    }
+
+    /// Updates the views right away, so that requested layouts are there when this returns.
+    @ObservationIgnored
+    var updateLayouts: (() -> Void)?
 
     @ObservationIgnored
     private weak var coordinator: TextSelectionCoordinator?
@@ -41,29 +106,39 @@
       layoutCollection: any TextLayoutCollection = EmptyTextLayoutCollection(),
       coordinator: TextSelectionCoordinator? = nil
     ) {
-      self.layoutCollection = layoutCollection
+      self.currentLayoutCollection = layoutCollection
       setCoordinator(coordinator)
     }
 
     func setLayoutCollection(_ layoutCollection: any TextLayoutCollection) {
-      guard !layoutCollection.isEqual(to: self.layoutCollection) else {
+      guard !layoutCollection.isEqual(to: currentLayoutCollection) else {
         return
       }
 
       // Same text layouts at new positions: keep the current collection — and everything it
       // has lazily materialized — and only take over the new origins
-      if self.layoutCollection.adoptOrigins(from: layoutCollection) {
+      if currentLayoutCollection.adoptOrigins(from: layoutCollection) {
+        selectionGeometryDidChange()
         return
       }
 
-      let oldLayoutCollection = self.layoutCollection
-      self.layoutCollection = layoutCollection
+      let oldLayoutCollection = currentLayoutCollection
+      layoutCollection.takeOver(from: oldLayoutCollection)
+      currentLayoutCollection = layoutCollection
+
+      if layoutCollection is LazyTextLayoutCollection {
+        positionsDidMove? { layoutCollection.reconcileRange($0, from: oldLayoutCollection) }
+      }
 
       guard
         let selectedRange,
         layoutCollection.needsPositionReconciliation(with: oldLayoutCollection)
       else {
         return
+      }
+
+      if layoutCollection is LazyTextLayoutCollection {
+        layoutGeneration += 1
       }
 
       // Try to reconcile the selected text range. Only write when it actually
@@ -77,7 +152,19 @@
       )
       if reconciled != self.selectedRange {
         self.selectedRange = reconciled
+      } else {
+        selectionGeometryDidChange()
       }
+    }
+
+    // Scrolling a lazy document changes which part of a selection has rectangles. UIKit only asks
+    // for them again when it hears that the selection changed.
+    private func selectionGeometryDidChange() {
+      guard selectedRange != nil, currentLayoutCollection is LazyTextLayoutCollection else {
+        return
+      }
+      selectionWillChange?()
+      selectionDidChange?()
     }
 
     func setCoordinator(_ coordinator: TextSelectionCoordinator?) {
@@ -100,7 +187,7 @@
 
   extension TextSelectionModel {
     var hasText: Bool {
-      layoutCollection.stringLength > 0
+      layoutCollection.layouts.contains { $0.attributedString.length > 0 }
     }
 
     var startPosition: TextPosition {
@@ -151,7 +238,8 @@
     }
 
     func selectionRects(for range: TextRange, layout: Text.Layout) -> [TextSelectionRect] {
-      layoutCollection.selectionRects(for: range, layout: layout)
+      _ = layoutGeneration
+      return layoutCollection.selectionRects(for: range, layout: layout)
     }
 
     func closestPosition(to point: CGPoint) -> TextPosition? {

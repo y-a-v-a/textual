@@ -10,6 +10,8 @@ import Foundation
 // inject new attributes (for example, emoji URLs) while preserving the rest of the run’s metadata.
 //
 // Syntax extensions are opt-in; when no extensions are provided, the input is returned unchanged.
+// The same goes for text that no extension has anything to replace in, and runs without a
+// replacement are copied together rather than one by one.
 
 extension AttributedStringMarkdownParser {
   struct PatternProcessor {
@@ -21,38 +23,72 @@ extension AttributedStringMarkdownParser {
       self.tokenizer = PatternTokenizer(patterns: syntaxExtensions.flatMap(\.patterns))
     }
 
-    func expand(_ attributedString: AttributedString) throws -> AttributedString {
+    /// Whether text parsed from `source` can contain anything to replace.
+    ///
+    /// Markdown can spell any character as an entity, such as `&#36;` for `$`.
+    func mayExpand(_ source: String) -> Bool {
       guard !syntaxExtensions.isEmpty else {
+        return false
+      }
+
+      return tokenizer.mayMatch(source) || mayContainEntity(source)
+    }
+
+    private func mayContainEntity(_ source: String) -> Bool {
+      var start = 0
+      while let offset = source.utf8.firstOffset(of: UInt8(ascii: "&"), from: start) {
+        let next = source.utf8.index(source.utf8.startIndex, offsetBy: offset + 1)
+        if next < source.utf8.endIndex, source.utf8[next] != UInt8(ascii: " ") {
+          return true
+        }
+        start = offset + 1
+      }
+      return false
+    }
+
+    func expand(_ attributedString: AttributedString) throws -> AttributedString {
+      guard !syntaxExtensions.isEmpty,
+        tokenizer.mayMatch(String(attributedString.characters[...]))
+      else {
         return attributedString
       }
 
       var output = AttributedString()
+      var copiedUpTo = attributedString.startIndex
 
-      for run in attributedString.runs {
-        if run.isPreformatted {
-          output.append(attributedString[run.range])
-        } else {
-          let text = String(attributedString[run.range].characters[...])
-          let tokens = try tokenizer.tokenize(text)
+      for run in attributedString.runs where !run.isPreformatted {
+        let text = String(attributedString[run.range].characters[...])
 
-          if tokens.count == 1, tokens.first?.type == .text {
-            // There are no patterns detected
-            output.append(attributedString[run.range])
+        guard tokenizer.mayMatch(text) else {
+          continue
+        }
+
+        let tokens = try tokenizer.tokenize(text)
+
+        guard tokens.contains(where: { $0.type != .text }) else {
+          continue
+        }
+
+        output.append(attributedString[copiedUpTo..<run.range.lowerBound])
+        copiedUpTo = run.range.upperBound
+
+        for token in tokens {
+          if let syntaxExtension = syntaxExtensions.firstMatching(token.type),
+            let replacement = syntaxExtension.replace(token, run.attributes)
+          {
+            output.append(replacement)
           } else {
-            for token in tokens {
-              if let syntaxExtension = syntaxExtensions.firstMatching(token.type),
-                let replacement = syntaxExtension.replace(token, run.attributes)
-              {
-                output.append(replacement)
-              } else {
-                // Append the token content without replacing
-                output.append(AttributedString(token.content, attributes: run.attributes))
-              }
-            }
+            // Append the token content without replacing
+            output.append(AttributedString(token.content, attributes: run.attributes))
           }
         }
       }
 
+      guard copiedUpTo > attributedString.startIndex else {
+        return attributedString
+      }
+
+      output.append(attributedString[copiedUpTo...])
       return output
     }
   }

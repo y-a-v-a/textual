@@ -71,9 +71,7 @@ public struct Overflow<Content: View>: View {
             }
             // Make text selection local in scrollable regions
             .modifier(TextSelectionInteraction())
-            .transformPreference(Text.LayoutKey.self) { value in
-              value = []
-            }
+            .modifier(HidesTextLayouts())
         }
       }
       .onScrollGeometryChange(for: CGFloat.self, of: \.containerSize.width) {
@@ -90,6 +88,23 @@ public struct Overflow<Content: View>: View {
         }
       )
     }
+  }
+}
+
+// Keeps the text out of the selection of the document around it
+private struct HidesTextLayouts: ViewModifier {
+  @Environment(\.lazyBlockID) private var lazyBlockID
+
+  func body(content: Content) -> some View {
+    #if TEXTUAL_ENABLE_TEXT_SELECTION && canImport(AppKit) && !targetEnvironment(macCatalyst)
+      if TextSelectionModel.supportsLayoutsOnDemand, lazyBlockID != nil {
+        content.transformPreference(RequestedTextLayoutKey.self) { $0 = [] }
+      } else {
+        content.transformPreference(Text.LayoutKey.self) { $0 = [] }
+      }
+    #else
+      content.transformPreference(Text.LayoutKey.self) { $0 = [] }
+    #endif
   }
 }
 

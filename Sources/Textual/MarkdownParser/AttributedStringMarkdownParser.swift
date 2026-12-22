@@ -39,9 +39,8 @@ public struct AttributedStringMarkdownParser: MarkupParser {
       options.appliesSourcePositionAttributes = true
     }
 
-    var output = try AttributedString(
-      markdown: input,
-      including: \.textual,
+    var output = try SectionedMarkdown.attributedString(
+      for: input,
       options: options,
       baseURL: baseURL
     )
@@ -54,7 +53,7 @@ public struct AttributedStringMarkdownParser: MarkupParser {
       }
     }
 
-    return try processor.expand(output)
+    return processor.mayExpand(input) ? try processor.expand(output) : output
   }
 }
 

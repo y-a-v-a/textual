@@ -99,11 +99,24 @@ import SwiftUI
 ///   .textual.imageAttachmentLoader(.image(relativeTo: baseURL))
 /// ```
 ///
+/// ### Long documents
+///
+/// By default, every block of a document is built at once. For a long document in a vertical
+/// `ScrollView`, use ``TextualNamespace/blockLayoutMode(_:)`` to build blocks as they scroll into
+/// view.
+///
+/// ```swift
+/// ScrollView {
+///   StructuredText(markdown: longDocument)
+///     .textual.blockLayoutMode(.lazy)
+/// }
+/// ```
+///
 /// When you need to parse something other than Markdown, use ``init(_:parser:)`` with a custom
 /// ``MarkupParser`` implementation.
 public struct StructuredText: View {
-  @State private var attributedString: AttributedString?
-  @State private var parsedMarkup = Memo<String, AttributedString>()
+  @State private var latestMarkup: ParsedMarkup?
+  @State private var parsedMarkup = Memo<String, ParsedMarkup>()
   @State private var parseThrottle = Throttle()
 
   private let markup: String
@@ -122,9 +135,8 @@ public struct StructuredText: View {
     // the first layout pass. Seeded only from `onChange(initial:)`, the view first lays out
     // empty, which a `List` measures as the row's height, and a view that a lazy container
     // materializes can miss the event altogether.
-    WithAttachments(attributedString ?? parse(markup)) {
-      BlockContent(content: $0)
-        .modifier(TextSelectionInteraction())
+    WithAttachments(latestMarkup ?? parse(markup)) {
+      Document(markup: $0)
         .modifier(TextSelectionCoordination())
     }
     .coordinateSpace(.textContainer)
@@ -139,14 +151,40 @@ public struct StructuredText: View {
     // Parsing is proportional to the whole document, so bursts of changes — streamed content
     // appending many times per second — are coalesced instead of parsed one by one
     parseThrottle.schedule {
-      self.attributedString = parse(markup)
+      self.latestMarkup = parse(markup)
     }
   }
 
   // Memoized, so the first change, which `body` already parsed, isn't parsed again
-  private func parse(_ markup: String) -> AttributedString {
+  private func parse(_ markup: String) -> ParsedMarkup {
     parsedMarkup(markup) {
-      (try? parser.attributedString(for: markup)) ?? .init()
+      ParsedMarkup((try? parser.attributedString(for: markup)) ?? .init())
+    }
+  }
+}
+
+extension StructuredText {
+  fileprivate struct Document: View {
+    @Environment(\.blockLayoutMode) private var blockLayoutMode
+    @Environment(\.softBreakMode) private var softBreakMode
+
+    @State private var lazyBlocks = Memo<Tuple<ParsedMarkup, SoftBreakMode>, LazyBlocks>()
+
+    let markup: ParsedMarkup
+
+    var body: some View {
+      switch blockLayoutMode {
+      case .eager:
+        DocumentContent(markup: markup)
+          .modifier(TextSelectionInteraction())
+      case .lazy:
+        // Views replace soft breaks as well, but a selection also includes blocks without a view
+        let lazyBlocks = lazyBlocks(Tuple(markup, softBreakMode)) {
+          LazyBlocks(markup.attributedString.replacingSoftBreaks(with: softBreakMode))
+        }
+        LazyBlockContent(document: lazyBlocks)
+          .modifier(TextSelectionInteraction(lazyBlocks: lazyBlocks))
+      }
     }
   }
 }

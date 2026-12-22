@@ -9,6 +9,10 @@
     /// Takes over the origins of `other` when it carries the same text layouts at new positions,
     /// and returns whether it did.
     func adoptOrigins(from other: any TextLayoutCollection) -> Bool
+    /// Takes over what `other` knows about the text that this collection has no layouts for.
+    func takeOver(from other: any TextLayoutCollection)
+    /// The range in this collection of the text at `range` in `other`.
+    func reconcileRange(_ range: TextRange, from other: any TextLayoutCollection) -> TextRange?
     func index(of layout: Text.Layout) -> Int?
   }
 
@@ -17,6 +21,8 @@
     func adoptOrigins(from other: any TextLayoutCollection) -> Bool {
       false
     }
+
+    func takeOver(from other: any TextLayoutCollection) {}
   }
 
   struct AnyTextLayoutCollection: TextLayoutCollection, Equatable {
@@ -40,6 +46,14 @@
 
     func adoptOrigins(from other: any TextLayoutCollection) -> Bool {
       base.adoptOrigins(from: other)
+    }
+
+    func takeOver(from other: any TextLayoutCollection) {
+      base.takeOver(from: other)
+    }
+
+    func reconcileRange(_ range: TextRange, from other: any TextLayoutCollection) -> TextRange? {
+      base.reconcileRange(range, from: other)
     }
 
     func index(of layout: Text.Layout) -> Int? {

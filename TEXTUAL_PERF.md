@@ -73,6 +73,151 @@ intent-identity ForEach ids, and the benchmark harness.
 > 10.9 s baseline, but by roughly 4–5×, not 16.6×. Re-measure the baseline before
 > quoting a figure.
 
+## Long documents (2026-12-19, `perf/faster-rendering`)
+
+Building views was almost all of the cost of showing a document, spread evenly over the blocks, so
+the way to a large improvement was to not build what isn't on screen (§1.4). The changes:
+
+- **`.textual.blockLayoutMode(.lazy)`**, opt-in: blocks go in a `LazyVStack` that collapses margins
+  like `BlockVStack`. The selection model still sees the whole document, because text stands in for
+  the blocks that aren't built. Opt-in, because a lazy stack takes all of the width it is offered and
+  needs a scroll view around it.
+- **Sectioned parsing**, for every `StructuredText` with a document of 8 KB or more: the source is cut
+  at headings, sections are parsed concurrently, and unchanged sections are reused after an edit.
+  Documents with something that can reach past a heading (link reference definitions, HTML comments,
+  nested code fences) are parsed whole, as before. The result equals Foundation's for 100,000 random
+  documents and edits (`TEXTUAL_FUZZ_COUNT=100000 swift test --filter SectionedMarkdown`).
+- **Math classified per section**, in both modes. Something that looks like math, such as a `$` in two
+  places of a shell command, made the parser read the whole document an extra time to find out whether
+  it is code. Now only the sections that contain it are read again, and only after they change.
+- **Cheaper fragments**, in both modes. Fragments without attachments or effects skip the modifiers for
+  those, and have a highlight view only while something is selected. Selectable text has no tap gesture
+  for links, because the selection view already opens them. An `NSCache` per fragment and several
+  `@State`s are gone. A paragraph takes 22% fewer instructions and a 2×3 table 21% fewer.
+- **Documents compared by identity** (`ParsedMarkup`), in both modes. Half of the time of a reload went
+  to comparing the whole document with itself, character by character, four times.
+- **No stack around a single block**, in both modes, in list items and block quotes.
+- **Text layouts on demand**, in the lazy mode on macOS 26 and later. Making text selectable had SwiftUI resolve and
+  publish the layout of every text on screen: 1.9 million instructions each, against 1.4 million to draw
+  it. Now the text does so once something uses the layouts. A click, a drag or a command gets them right
+  away. The pointer needs them to find links, and asks for them 150 ms after it reaches the text. The
+  work moves rather than disappears: at 12 KB, opening takes 5 ms less, and getting the layouts 24 ms
+  instead of 4, once per document. Scrolling takes 28% fewer instructions until then. In macOS 15, layouts
+  that are asked for later don't arrive until something else updates the document, so there the text
+  publishes them from the start.
+
+### In a reader app
+
+Twain's own `ContentView`, from a file to a drawn 720×800 window, with selection, math, search and
+task list markers. Milliseconds until the first frame, release build, Apple M2, macOS 27.2.1. Medians
+of 5 runs in each of three alternating rounds; every opened document is new to the parser's cache.
+Before is `1b54b88`.
+
+| Document | Open | Reload after an edit | Search | Scroll, per frame |
+| --- | --- | --- | --- | --- |
+| generated, 12 KB | 343 → 60 (5.7×) | 98 → 24 (4.1×) | 191 → 48 (4.0×) | |
+| generated, 47 KB | 1282 → 76 (**17×**) | 310 → 38 (**8.2×**) | 670 → 57 (**12×**) | 57 → 7.3 (**7.8×**) |
+| generated, 188 KB | 5769 → 131 (**44×**) | 1248 → 84 (**15×**) | 3051 → 84 (**36×**) | 265 → 7.3 (**36×**) |
+| this repository's README, 21 KB | 253 → 70 (3.6×) | 89 → 22 (4.2×) | 159 → 57 (2.8×) | |
+| this file, 28 KB | 447 → 67 (6.7×) | 113 → 27 (4.2×) | 242 → 52 (4.6×) | |
+
+Scrolling reached the end of the shorter documents too soon to measure it. The pointer wasn't over the
+text.
+
+Code is highlighted in these measurements. It wasn't in earlier ones: a release build looks for the
+highlighter's file inside the test bundle, and not where `PACKAGE_RESOURCE_BUNDLE_PATH` says, so the
+resource bundles have to be copied to `Contents/Resources` of the `.xctest` first.
+
+Times vary with whatever else the machine does, by a factor of two for the shortest ones. The number
+of instructions until the app is idle again hardly varies. It goes down more than the time does for
+short documents, because the processor takes a while to reach its full speed. Textual alone opens the
+12 KB document with 8.0 times fewer processor cycles until the first frame (948 → 119 million), but at an
+average of 1.8 GHz instead of 3.1, so in 5.4 times less time. For this README that is 4.5 times fewer
+cycles and 3.2 times less time. The benchmark's thread has the priority of an app's main thread, so an app
+that was idle before has the same times. In millions:
+
+| Document | Open | Reload after an edit | Search |
+| --- | --- | --- | --- |
+| generated, 12 KB | 3571 → 339 (**11×**) | 785 → 129 (6.1×) | 1928 → 227 (**8.5×**) |
+| generated, 47 KB | 14510 → 733 (**20×**) | 3103 → 239 (**13×**) | 7701 → 308 (**25×**) |
+| generated, 188 KB | 68409 → 2311 (**30×**) | 13082 → 777 (**17×**) | 36858 → 784 (**47×**) |
+| this repository's README, 21 KB | 2899 → 488 (5.9×) | 809 → 108 (**7.5×**) | 2105 → 418 (5.0×) |
+| this file, 28 KB | 5435 → 519 (**10×**) | 1158 → 166 (**7.0×**) | 3044 → 296 (**10×**) |
+
+With the lazy mode, the time depends on what is on screen rather than on the length of the document.
+A short document gains less because much of it is on screen. What remains is mostly the views of the
+first screenful. Only the visible blocks are built, and every text is measured only once per width.
+
+How far is 7 times? Textual alone opened the 12 KB document in 307 ms and now takes 56 ms, where 7 times
+would be 44 ms. The same first screen written by hand in SwiftUI, without Textual, takes 27 ms. What
+depends on the length of the document, mostly parsing, adds 4.5 ms. That leaves 12 ms for everything else
+that Textual does, which takes about twice that.
+
+The README can't get there with SwiftUI views and this parser. Parsing a document the same way and showing
+each block as a bare view, without styles, selection, highlighting or collapsing margins, in milliseconds:
+
+| Document | Before | 7 times | Now | Parser and bare views | Of which parsing |
+| --- | --- | --- | --- | --- | --- |
+| generated, 12 KB | 309 | 44 | 58 | 36 | 11 |
+| this repository's README, 21 KB | 233 | 33 | 72 | **40** | 22 |
+| this file, 28 KB | 369 | 53 | 66 | 46 | 23 |
+
+Parsing takes 3, 7 and 8 ms at full clock speed, and more when it is the first thing after a pause. Checking
+for math while the document is parsed, instead of before it, made the parser's work overlap but opened the
+README only 3 ms faster, less than the times vary, and the other two no faster. It isn't in the repository.
+
+There is no single thing left to fix. The time goes to creating and updating many small views. One more
+block of each kind on the first screen, in million instructions:
+
+| Plain paragraph | Heading | Quote | Formatted paragraph | Code, 3 lines | Table, 3 rows | List, 3 items, and a paragraph |
+| --- | --- | --- | --- | --- | --- | --- |
+| 5.5 | 6.5 | 6.8 | 13.8 | 22.2 | 25.8 | 26.0 |
+
+Switching off the layers around them one at a time, in an experiment that isn't in the repository, saved
+at most 9% for lists and 6% for tables. For code blocks it was 39% for the horizontal scroll view, 16% for
+highlighting and 15% for the selection of their own. Both experiments predate the layouts on demand. A shortcut
+for the built-in styles would save more, but do nothing for an app with styles of its own, such as Twain.
+
+Removing everything else that could be found doesn't get the 12 KB document there either. In another
+experiment, in milliseconds until the first frame (medians of 9):
+
+| As it is | Code blocks without state updates, highlighting and selection | And no layout collection or spacing preferences | And only the first two sections parsed |
+| --- | --- | --- | --- |
+| 57.8 | 52.5 | 50.3 | 46.5 |
+
+The last one needs all of that to stay away, loses features, and is still above the 44 ms of 7 times.
+Getting a short document there takes another way to draw blocks than a SwiftUI view for each part of them,
+which the styles are made of.
+
+Twain needs more than the one line that turns the mode on. Its search scrolled to a fraction of the
+document's height, which is now an estimate: 16,600 instead of 11,000 points for this README right
+after opening. It has to scroll to the block with the match, which `StructuredText.scrollTargets(in:)`
+identifies, and twice, because SwiftUI occasionally drops a scroll to a block that doesn't exist yet
+(see `StructuredText.ScrollTarget`). With both, 62 of 62 searches in five documents landed on screen.
+With eight documents scrolling at once as a stress test, 9 of 640 single scrolls got lost, and none of
+480 repeated ones.
+
+### Textual alone
+
+`ReaderBenchmarks`, which has the command to run it. Milliseconds until the first frame at 12 KB / 47 KB,
+medians of three alternating rounds, with highlighted code:
+
+| Scenario | Before | Lazy | Eager (default) |
+| --- | --- | --- | --- |
+| open | 307 / 1162 | 56 / 69 | 254 / 928 |
+| reload after an edit | 61 / 161 | 19 / 26 | 40 / 88 |
+| highlight search matches | 89 / 280 | 30 / 43 | 77 / 204 |
+| resize | 61 / 154 | 14 / 14 | 58 / 145 |
+| change the font size | 213 / 757 | 43 / 39 | 208 / 714 |
+| scroll, per frame | 9.9 / 53 | 6.3 / 6.2 | 8.3 / 40 |
+
+An earlier session without highlighting also opened 188 KB: 5800 ms before, 103 lazy and 4245 eager.
+
+Parsing a new document went from 52 to 12 ms at 47 KB and from 217 to 41 ms at 188 KB. Parsing it
+again after an edit takes 4 and 17 ms.
+
+The default mode opens documents 1.2–1.3 times as fast and reloads them 1.5–1.8 times as fast.
+
 ## Tables (2026-11-07, `perf/table-rendering`)
 
 Tables now have their own scenarios: `TextualBenchmarks/tableBenchmarks` (24 tables × 24
@@ -196,6 +341,8 @@ use it as the ForEach id (fallback to index for nil intents). Not a total fix (r
 renumbers on earlier-inserted blocks) but strictly better; pairs with the 1.1(b) barrier.
 
 ### 1.4 No laziness
+*Addressed by the opt-in lazy mode, see [Long documents](#long-documents-2026-12-19-perffaster-rendering).*
+
 `BlockVStack` uses `Group(subviews:)` — all 500 subtrees of a 500-block document are
 built even if one screenful is visible (`BlockVStack.swift:23`). `LazyVStack` conflicts
 with the margin-collapsing custom layout (`:68-145`). Genuine design tension; flagged,

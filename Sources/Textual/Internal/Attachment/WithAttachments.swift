@@ -19,22 +19,22 @@ struct WithAttachments<Content: View>: View {
 
   @State private var model = Model()
 
-  private let attributedString: AttributedString
-  private let content: (AttributedString) -> Content
+  private let parsedMarkup: ParsedMarkup
+  private let content: (ParsedMarkup) -> Content
 
   init(
-    _ attributedString: AttributedString,
-    @ViewBuilder content: @escaping (AttributedString) -> Content
+    _ parsedMarkup: ParsedMarkup,
+    @ViewBuilder content: @escaping (ParsedMarkup) -> Content
   ) {
-    self.attributedString = attributedString
+    self.parsedMarkup = parsedMarkup
     self.content = content
   }
 
   var body: some View {
-    content(model.resolvedAttributedString ?? attributedString)
-      .task(id: attributedString) {
+    content(model.resolvedMarkup ?? parsedMarkup)
+      .task(id: parsedMarkup) {
         await model.resolveAttachments(
-          in: attributedString,
+          in: parsedMarkup.attributedString,
           imageAttachmentLoader: imageAttachmentLoader,
           emojiAttachmentLoader: emojiAttachmentLoader,
           environment: colorEnvironment
@@ -45,7 +45,7 @@ struct WithAttachments<Content: View>: View {
 
 extension WithAttachments {
   @MainActor @Observable final class Model {
-    var resolvedAttributedString: AttributedString?
+    var resolvedMarkup: ParsedMarkup?
 
     // The attachments of the last resolution by source. A changed string, such as streamed
     // content appending to a document, shows the attachments it shares with the previous one
@@ -61,7 +61,9 @@ extension WithAttachments {
       let sources = attributedString.attachmentSources()
 
       guard !sources.isEmpty else {
-        resolvedAttributedString = nil
+        if resolvedMarkup != nil {
+          resolvedMarkup = nil
+        }
         resolvedAttachments = [:]
         return
       }
@@ -69,8 +71,8 @@ extension WithAttachments {
       let carriedOver = sources.compactMap { range, source in
         resolvedAttachments[source].map { (range, $0) }
       }
-      resolvedAttributedString =
-        carriedOver.isEmpty ? nil : attributedString.settingAttachments(carriedOver)
+      resolvedMarkup =
+        carriedOver.isEmpty ? nil : ParsedMarkup(attributedString.settingAttachments(carriedOver))
 
       var attachments: [(Range<AttributedString.Index>, AttachmentSource, AnyAttachment)] = []
 
@@ -114,8 +116,8 @@ extension WithAttachments {
 
       // Attachments that were carried over usually resolve to the same values, which needs no
       // further update
-      if resolved != resolvedAttributedString {
-        resolvedAttributedString = resolved
+      if resolved != resolvedMarkup?.attributedString {
+        resolvedMarkup = ParsedMarkup(resolved)
       }
     }
   }

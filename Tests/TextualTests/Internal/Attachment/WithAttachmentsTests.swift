@@ -83,7 +83,8 @@ struct WithAttachmentsTests {
       emojiAttachmentLoader: ImmediateLoader(),
       environment: environment
     )
-    #expect(model.resolvedAttributedString?.containsValues(for: [\.textual.attachment]) == true)
+    #expect(
+      model.resolvedMarkup?.attributedString.containsValues(for: [\.textual.attachment]) == true)
 
     await model.resolveAttachments(
       in: AttributedString("plain"),
@@ -91,7 +92,7 @@ struct WithAttachmentsTests {
       emojiAttachmentLoader: ImmediateLoader(),
       environment: environment
     )
-    #expect(model.resolvedAttributedString == nil)
+    #expect(model.resolvedMarkup?.attributedString == nil)
   }
 
   @Test("A cancelled resolution discards its stale results")
@@ -127,11 +128,11 @@ struct WithAttachmentsTests {
       emojiAttachmentLoader: ImmediateLoader(),
       environment: environment
     )
-    #expect(model.resolvedAttributedString.map { String($0.characters) } == "fresh")
+    #expect((model.resolvedMarkup?.attributedString).map { String($0.characters) } == "fresh")
 
     await gate.open()
     await staleTask.value
-    #expect(model.resolvedAttributedString.map { String($0.characters) } == "fresh")
+    #expect((model.resolvedMarkup?.attributedString).map { String($0.characters) } == "fresh")
   }
 
   @Test("A changed string keeps the attachments it shares with the previous one while resolving")
@@ -164,12 +165,16 @@ struct WithAttachmentsTests {
       try await Task.sleep(nanoseconds: 1_000_000)
     }
 
-    #expect(model.resolvedAttributedString.map { String($0.characters) } == "image and more")
-    #expect(model.resolvedAttributedString?.containsValues(for: [\.textual.attachment]) == true)
+    #expect(
+      (model.resolvedMarkup?.attributedString).map { String($0.characters) } == "image and more")
+    #expect(
+      model.resolvedMarkup?.attributedString.containsValues(for: [\.textual.attachment]) == true)
 
     await gate.open()
     await resolving.value
-    #expect(model.resolvedAttributedString.map { String($0.characters) } == "image and more")
-    #expect(model.resolvedAttributedString?.containsValues(for: [\.textual.attachment]) == true)
+    #expect(
+      (model.resolvedMarkup?.attributedString).map { String($0.characters) } == "image and more")
+    #expect(
+      model.resolvedMarkup?.attributedString.containsValues(for: [\.textual.attachment]) == true)
   }
 }

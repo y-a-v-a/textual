@@ -206,6 +206,15 @@ extension TextualNamespace where Base: View {
     base.environment(\.softBreakMode, softBreakMode)
   }
 
+  /// Sets when ``StructuredText`` builds the blocks of a document.
+  ///
+  /// Use ``BlockLayoutMode/lazy`` for a long document in a vertical `ScrollView`, so that only the
+  /// blocks near the visible area are built.
+  @inlinable
+  public func blockLayoutMode(_ blockLayoutMode: BlockLayoutMode) -> some View {
+    base.environment(\.blockLayoutMode, blockLayoutMode)
+  }
+
   /// Sets the paragraph style used by ``StructuredText``.
   @inlinable
   public func paragraphStyle(_ paragraphStyle: some StructuredText.ParagraphStyle) -> some View {

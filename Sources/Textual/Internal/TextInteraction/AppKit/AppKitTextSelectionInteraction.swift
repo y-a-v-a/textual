@@ -14,6 +14,7 @@
 
   struct AppKitTextSelectionInteraction: ViewModifier {
     @State private var cursorPushed = false
+    @State private var pointer = Pointer()
 
     private let model: TextSelectionModel
 
@@ -34,11 +35,22 @@
         }
     }
 
+    private final class Pointer {
+      var location: CGPoint?
+    }
+
     private func updateCursor(for phase: HoverPhase, model: TextSelectionModel) {
       switch phase {
       case .active(let location):
+        pointer.location = location
+        // Finding a link takes the layouts of the text, which don't have to be there yet
+        model.requestLayouts(after: .milliseconds(150)) {
+          if let location = pointer.location {
+            updateCursor(for: .active(location), model: model)
+          }
+        }
         let cursor =
-          model.url(for: location) != nil
+          model.publishesLayouts && model.url(for: location) != nil
           ? NSCursor.pointingHand
           : NSCursor.iBeam
         if !cursorPushed {
@@ -48,6 +60,7 @@
           cursor.set()
         }
       case .ended:
+        pointer.location = nil
         if cursorPushed {
           NSCursor.pop()
           cursorPushed = false
