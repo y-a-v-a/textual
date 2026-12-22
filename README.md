@@ -1,7 +1,4 @@
 # Textual
-[![CI](https://github.com/gonzalezreal/textual/workflows/CI/badge.svg)](https://github.com/gonzalezreal/textual/actions?query=workflow%3ACI)
-[![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fgonzalezreal%2Ftextual%2Fbadge%3Ftype%3Dswift-versions)](https://swiftpackageindex.com/gonzalezreal/textual)
-[![](https://img.shields.io/endpoint?url=https%3A%2F%2Fswiftpackageindex.com%2Fapi%2Fpackages%2Fgonzalezreal%2Ftextual%2Fbadge%3Ftype%3Dplatforms)](https://swiftpackageindex.com/gonzalezreal/textual)
 
 Render and customize rich attributed text in SwiftUI.
 
@@ -79,8 +76,8 @@ The divergence lies in five areas:
   kept when copying a selection on macOS
   ([#103](https://github.com/gonzalezreal/textual/pull/103)).
 
-The rest of this README documents the fork as it stands. The badges above and the documentation link
-below still point at the upstream project and do not cover the changes listed here.
+The rest of this README documents the fork as it stands. The documentation link below still points at
+the upstream project and does not cover the changes listed here.
 
 ## Overview
 
